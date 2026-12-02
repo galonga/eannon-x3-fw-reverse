@@ -25,9 +25,11 @@
 > **Update (2026-12-02, UI redesign is now the owner's priority, FINDINGS 19):** UI images are uncompressed rcc entries inside the
 > libraries. Shared view libs (Settings, DSP, EQ, dialogs) are soname-loaded, so they can take the nvm override; home/radio/phone
 > plugins cannot, but their images may be shadowed through an nvm `libcomviews` resource tree (Qt takes the first registration).
-> Next: (1) read `HomeWidget` layout code and find where the blue accent is set in code; (2) build an amber in-place image swap of
+> Step (1) done (FINDINGS 19: home layout is code constants; code accents are `#41d4eb` in libcomwidgets plus two in libcomviews,
+> the rest is images). Next: (2) build an amber in-place image swap of
 > `libsetupviews` offline and test it on the unit as the first reversible reskin (owner's go-ahead first); (3) prototype the
-> `libcomviews` shadow tree with one home icon. Layout changes wait for `repack.py`.
+> `libcomviews` shadow tree with one home icon. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
+> runs before Launcher opens `libhomelauncher` (then a bind mount could deliver them).
 
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.
 

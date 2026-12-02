@@ -1000,4 +1000,12 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   plugin images (home, radio, phone) could be shadowed by adding their paths to an nvm libcomviews resource tree.
   Layout changes still need plugin code changes, so a reflash or bind mount.
 - Inline stylesheet colours seen in libcomviews: `rgba(15, 15, 15, 180|230|240)`, `rgba(30, 30, 30, 240)`. *strings*
-
+- **Home layout** (`libhomelauncher` md5 `a29d979a…`, `Ui_HomeViewForm::setupUi` Ghidra 0x246a4): 64 px `ComTipsWidget` bar;
+  clock page with 72x114 image digits at y=130 and a 5-button dock at y≈391 (108x108); app grid page of 4x2 130x130
+  `SpIconButton`s at x=100/331/563/794, y=112+0/246. All geometry is code immediates. *decompiler*
+- Tile lists at file 0x68ea4 (8 ids: 9, 0xc, 1, 3, 4, 0xf, 6, 7) and 0x68ec8 (5: 0xa, 0xb, runtime .bss 0x68ee8, 0x13, 0x18);
+  id names from `HomeWidgetBase::_app_name` (file 0x129e8) via `GetSystemString`. *parsed + assembly*
+- **Accent colour in code** is only `#41d4eb` (`libcomwidgets` `styleDelegate::paint`, `movs` immediates at file 0x1fd32,
+  stock md5 `3672ff479db9e74d0a34172ec65268bd`), `#40a1bf` (libcomviews tips bar / device select) and `#81eefc`
+  (libcomviews loading / power-on). Everything else blue is in the images. *decompiler + assembly*
+- Toolchain: Ghidra 12.2 needs Java 25+ (`application.java.min=25`); the export script is now `tools/ghidra/DecompileExport.java`.

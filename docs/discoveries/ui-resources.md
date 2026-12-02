@@ -46,8 +46,38 @@ library has been overridden on the unit yet.
 5. Layout changes (fewer/larger home tiles) need code changes in plugins, so a reflash (`repack.py`, not
    written yet) or a bind mount from the USB hook before Launcher starts.
 
+## Home screen layout (`libhomelauncher`, `Ui_HomeViewForm::setupUi` @ Ghidra 0x246a4, file 0x146a4)
+All geometry is immediate constants in code. *decompiler*
+- Status bar: `ComTipsWidget` 1024x64 at the top (from `libcomviews`, so overridable).
+- **Clock page:** image digits 72x114 at x=61/137/267/343, y=130 (colon 17x114 at x=229), AM/PM 55x25 at (452,212),
+  two 201x51 text labels at y=290 (date, weekday), and a **dock of 5 buttons** at y≈391 (108x108, the middle one
+  122x121) with 191x51 labels at y=499.
+- **App grid page:** a 1024x427 area at y=112 with **4x2 `SpIconButton`s of 130x130** (x=100/331/563/794,
+  y=0/246) and 191x51 labels under each.
+- Tile lists in `.data` (file 0x68ea4 and 0x68ec8, NULL-terminated pointers to 12-byte `{id,0,0}` entries).
+  `HomeWidgetBase::_app_name` (file 0x129e8, `tbh` table) maps ids to UI strings: 1 Phone, 3 USB, 4 SD, 6 AV In,
+  7 Setup, 9 MirrorLink, 0xa Android Auto, 0xb CarPlay, 0xc AirPlay, 0xf Camera, 0x13 Radio, 0x18 Home.
+  List 1 (8 entries): 9, 0xc, 1, 3, 4, 0xf, 6, 7. List 2 (5 entries): 0xa, 0xb, one filled at runtime (.bss
+  0x68ee8), 0x13, 0x18. That 8 and 5 match the grid and the dock is *inferred*; which list feeds which, and how
+  unavailable sources are filtered (`_app_valid`, `updateActivityList`), is not read yet.
+- Label colours: text `#ffffff`, disabled `#a4a6a8` (QPalette in setupUi).
+
+## Where the blue accent comes from
+- Mostly **images** (slider heads/fills, toggles, selected icons, 40x40-ish highlight PNGs). *parsed*
+- In code only a few `QColor::setRgb` constants (scan of all `QColor` calls in libcomviews, libcomwidgets,
+  libsetupviews, libcomdspviews, libcomeqviews, libradio). *decompiler*:
+  | Colour | Where | Encoding |
+  | --- | --- | --- |
+  | `#41d4eb` | `libcomwidgets` `styleDelegate::paint` (list item highlight) | `movs r1,#0x41; movs r2,#0xd4; movs r3,#0xeb` at file **0x1fd32** (6 bytes). *assembly* |
+  | `#40a1bf` | `libcomviews` `Ui_ComTipsWidget::setupUi`, `Ui_ComDeviceSelectForm::setupUi` | not read |
+  | `#81eefc` | `libcomviews` `Ui_ComLoadingForm::setupUi`, `Ui_ComPowerOnForm::setupUi` | not read |
+- The DSP and EQ libs use no blue in code: white, grey `#a4a6a8`, red `#ff0000` only.
+- Stylesheet colours are few: `rgba(46, 61, 60,255)` (libsetupviews, libfileviews, libbtphone), `#5DCCFF` and
+  `#4A708B` (libfileviews).
+
 ## Not checked
 - Whether any screen loads images from the filesystem at runtime (only `:/` paths were seen).
-- Where the blue accent comes from in code-drawn widgets (`SpMaskBackground::setPainterColor` callers).
 - QPixmapCache or other caching that could keep stock images.
-- The home screen's layout code (`HomeWidget`), so how many tiles there are and whether they can be hidden.
+- Which screens use `styleDelegate` (so where the `#41d4eb` highlight shows).
+- Whether the USB hook (~13 s uptime) runs before Launcher opens `libhomelauncher`. If it does, a bind mount of
+  a patched plugin from nvm could deliver layout changes without a reflash.

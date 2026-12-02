@@ -156,4 +156,7 @@ delay).
 | Dialogs, top-bar tips | `libcomviews.so.1.0.0` `dialogimages`, `tipswidget`, `springframe` (registered from `.init_array` 0x41e08574…) |
 | Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg`; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
 | Extract tool | `tools/rcc_extract.py` (dump or `--list`) |
-
+| Home layout (all geometry) | `libhomelauncher` `Ui_HomeViewForm::setupUi` Ghidra 0x246a4 (file 0x146a4) |
+| Home tile lists / id names | `.data` file 0x68ea4, 0x68ec8; `HomeWidgetBase::_app_name` file 0x129e8 |
+| List highlight colour `#41d4eb` | `libcomwidgets.so.1.0.0` `styleDelegate::paint`, `movs` at file 0x1fd32 |
+| Other code accents | `libcomviews` `Ui_ComTipsWidget::setupUi` 0x41e17964 / `Ui_ComDeviceSelectForm` 0x41e131e0 (`#40a1bf`); `Ui_ComLoadingForm` 0x41e11e44 / `Ui_ComPowerOnForm` 0x41e13b5c (`#81eefc`) |
