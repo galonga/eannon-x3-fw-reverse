@@ -1059,6 +1059,22 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   (73 PNGs re-encoded losslessly); clock only `ac4f34cdf3c7df4fe78a99b65a156621`; icons only still `ce5f0768…`. *parsed (tests)*
 - Expected on the unit: an amber clock on the home screen. Same route as 19.2/19.3. *inferred*
 
+### 19.5 Wallpaper picker slots pointed at nvm files (2026-12-02, built, not on the unit)
+- `SetupExec::getSystemWallpaperNums` (0x41ee6688) returns a constant 5. `getSystemWallpaper` (0x41ee6c9c),
+  `setSystemWallpaper` (0x41eeaf4c, `QPixmap(QString(path))` then `setBackupPixmap`) and `getWallpaperResource`
+  (0x41ee668c) index one table of 5 `char *` at file 0x8182c (relocated, `R_ARM_RELATIVE` entries at 0x29f90..)
+  pointing at the strings `:/wallpaper/wallpaper/wallpaper_1..5.jpg` (37 chars + NUL, 38-byte stride from file
+  0x4d20a). *decompiler + parsed*
+- Only `libinfomodule` holds these paths; `libwallpaperviews` (picker, `WallpaperDecode::getThumbData`) and
+  `libhomelauncher` call the `SetupExec` getters/setters, and ~20 libraries draw `getBackupPixmap`, so the wallpaper
+  is the background of most screens. *strings (dynamic symbols)*
+- Patch: rewrite slot 3 and 4 strings in place to `/media/flash/nvm/wallpaper/wp3.png` / `wp4.png|jpg` (34 chars,
+  NUL padded); the table is untouched. Built with B + C + strings: only bytes 0x4d256..0x4d2a1 differ from the same
+  build without it. Files: generated 1024x600 PNGs (Charcoal, Amber horizon) or the owner's 1024x600 JPEG/PNG;
+  `x3patch/patch.sh` installs them (md5 checked) before the library and removes them on uninstall. *parsed (tests)*
+- Not verified: what the picker/home show if a file is missing (expected: empty background, as `QPixmap` is null).
+  Slot 3 stock is a zlib-compressed rcc entry, irrelevant now. *inferred*
+
 ## 20. Day/night by sunrise & sunset (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/day-night-sun.md`)
 - **No location source on the unit.** `init.rc` defines `gpsserver`/`gpsmain`/`locserver` and a `gps_start` trigger
   (`insmod /usr/local/drivers/gps.ko`), but nothing fires it and none of those binaries or `gps.ko` are in the image.

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional
@@ -235,6 +236,19 @@ def prepare_install_stick(
         _write_lf(payload_dir / "libinfomodule.so.md5", payload.md5 + "\n")
         _write_lf(payload_dir / "libinfomodule.so.stock_md5", payload.stock_md5 + "\n")
         _write_lf(payload_dir / "BUILD.txt", payload.build_txt)
+        # extra nvm files (wallpapers): patch.sh installs exactly what is here and removes the rest
+        wall_dir = payload_dir / "wallpaper"
+        if wall_dir.exists():
+            shutil.rmtree(wall_dir)
+        for rel, data in sorted(payload.files.items()):
+            p = payload_dir / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+            want = hashlib.md5(data).hexdigest()
+            if hashlib.md5(p.read_bytes()).hexdigest() != want:
+                raise UsbWriteError(f"USB write verification failed for {rel}")
+            _write_lf(p.with_name(p.name + ".md5"), want + "\n")
+            written.extend([f"x3patch/payload/{rel}", f"x3patch/payload/{rel}.md5"])
         _write_lf(root / "x3patch" / "mode", "install\n")
         written.extend(
             [
@@ -258,6 +272,8 @@ def prepare_install_stick(
             summary.append(
                 f"Day/Night by sunrise & sunset (experimental): {selection.sun.describe()}; headlights no longer switch it"
             )
+        for w in sorted(selection.wallpapers, key=lambda w: w.slot):
+            summary.append(f"Wallpaper picker slot {w.slot}: {w.label} (file in /media/flash/nvm/wallpaper)")
         if selection.ui_strings:
             summary.append(f"UI Language String Fixes ({payload.strings_languages} languages updated)")
     else:

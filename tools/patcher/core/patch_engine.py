@@ -6,6 +6,7 @@ all firmwares registered in `tools/patcher/core/firmware.py`:
   - Patch C: Day/Night follows live ILL at boot (24-byte cave + 8-byte call site; requires Patch B)
   - UI Language String Fixes (20 language tables via ELF RELA + post-.bss string blob)
   - Day/Night by sunrise/sunset ("sun only"; cave after Patch C + state/table blob; requires Patch B)
+  - Charcoal wallpapers: picker slots' path strings point at files x3patch installs in /media/flash/nvm/wallpaper
 
 Exact byte-for-byte parity with `tools/build_payload.py` and `tools/strings/strtab.py`.
 """
@@ -21,6 +22,7 @@ from . import sun_cave
 from .firmware import FirmwareProfile, lookup_firmware, supported_firmware_summary
 from .resources import tables_final_path
 from .sun import DST_RULES, build_table, table_summary
+from .wallpaper import STOCK_PATH, Wallpaper, WallpaperError, validate as validate_wallpapers
 
 # Patch C constant length
 CAVE_REGION_LEN = 24
@@ -49,10 +51,11 @@ class PatchSelection:
     reskin_clock: bool = False     # Amber home clock digits (same libcomviews, experimental)
     daynight_sun: bool = False     # Day/Night by sunrise/sunset instead of headlights (requires Patch B)
     sun: Optional["SunConfig"] = None
+    wallpapers: tuple = ()         # wallpaper.Wallpaper per replaced picker slot (files go to nvm)
 
     @property
     def needs_libinfomodule(self) -> bool:
-        return self.emperor_restore or self.daynight_ill or self.ui_strings or self.daynight_sun
+        return self.emperor_restore or self.daynight_ill or self.ui_strings or self.daynight_sun or bool(self.wallpapers)
 
     @property
     def needs_reskin(self) -> bool:
@@ -67,6 +70,11 @@ class PatchSelection:
             if self.sun is None:
                 raise PatchError("Day/Night by sunrise/sunset needs a location.")
             self.sun.validate()
+        if self.wallpapers:
+            try:
+                validate_wallpapers(self.wallpapers)
+            except WallpaperError as e:
+                raise PatchError(f"Wallpaper: {e}") from e
 
 
 @dataclass(frozen=True)
@@ -104,6 +112,11 @@ class BuiltPayload:
     strings_languages: int
     firmware: FirmwareProfile
     stock_md5: str
+    files: dict = None             # extra payload files for nvm, e.g. {"wallpaper/wp3.png": bytes}
+
+    def __post_init__(self) -> None:
+        if self.files is None:
+            self.files = {}
 
 
 def _md5(b: bytes | bytearray) -> str:
@@ -423,6 +436,22 @@ def _apply_ui_strings(
     return d, len(want)
 
 
+def _apply_wallpapers(d: bytearray, fw: FirmwareProfile, walls) -> None:
+    """Point the chosen picker slots at nvm files: rewrite their path strings in place (same length or
+    shorter, NUL padded). The pointer table (relocated) is not touched."""
+    if fw.wallpaper_paths is None:
+        raise PatchError(f"Wallpapers are not ported to {fw.name} yet.")
+    for w in walls:
+        old = STOCK_PATH.format(n=w.slot).encode() + b"\0"
+        off = fw.wallpaper_paths + (w.slot - 1) * len(old)
+        if bytes(d[off : off + len(old)]) != old:
+            raise PatchError(f"wallpaper slot {w.slot}: path string not found at {off:#x} (already patched?)")
+        new = w.unit_path.encode()
+        if len(new) >= len(old):
+            raise PatchError("wallpaper path too long")
+        d[off : off + len(old)] = new + bytes(len(old) - len(new))
+
+
 def build_libinfomodule(
     stock_bytes: bytes,
     selection: PatchSelection,
@@ -468,6 +497,15 @@ def build_libinfomodule(
         sun_line = (f"sun     {selection.sun.describe()}; state {state_va:#x}\n"
                     f"        {table_summary(selection.sun.table())}\n")
 
+    wall_lines = ""
+    files: dict[str, bytes] = {}
+    if selection.wallpapers:
+        _apply_wallpapers(d, fw, selection.wallpapers)
+        applied.append("wallpapers")
+        for w in sorted(selection.wallpapers, key=lambda w: w.slot):
+            files[f"wallpaper/{w.file_name}"] = w.data
+            wall_lines += f"wallpaper slot {w.slot}: {w.label} -> {w.unit_path} (md5 {_md5(w.data)}, {len(w.data)} bytes)\n"
+
     out_bytes = bytes(d)
     out_md5 = _md5(out_bytes)
     strings_line = f"tables_final.json ({n_langs} languages)" if selection.ui_strings else "stock (unchanged)"
@@ -478,6 +516,7 @@ def build_libinfomodule(
         f"patches {patch_names}\n"
         f"strings {strings_line}\n"
         f"{sun_line}"
+        f"{wall_lines}"
         f"output  libinfomodule.so md5 {out_md5}, {len(out_bytes)} bytes\n"
     )
     return BuiltPayload(
@@ -488,4 +527,5 @@ def build_libinfomodule(
         strings_languages=n_langs,
         firmware=fw,
         stock_md5=fw.stock_md5,
+        files=files,
     )

@@ -28,7 +28,7 @@
 > Step (1) done (FINDINGS 19: home layout is code constants; code accents are `#41d4eb` in libcomwidgets plus two in libcomviews,
 > the rest is images). Step (2) built: `patches/reskin-amber.json`, `tools/usb-patch/reskin`
 > (installed 2026-12-02, works; FINDINGS 19.1). (3) The `libcomviews` shadow test for one home icon is built
-> (FINDINGS 19.2; patcher card) and **works on the unit** (2026-12-02). All white home tiles (19.3) and the clock digits (19.4, patcher v1.6.0) are built; next: test on the unit, then wallpaper. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
+> (FINDINGS 19.2; patcher card) and **works on the unit** (2026-12-02). All white home tiles (19.3) and the clock digits (19.4, patcher v1.6.0) are built, and charcoal wallpapers for picker slots 3/4 (19.5, v1.7.0); next: test all three on the unit, then the radio/phone screens. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
 > runs before Launcher opens `libhomelauncher` (then a bind mount could deliver them).
 
 > **Update (2026-12-02, FINDINGS 20):** day/night by sunrise & sunset is built (patcher card, `tools/sun_daynight.py`) and installed (Berlin, no patch C), loaded from nvm.

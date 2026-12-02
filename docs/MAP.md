@@ -158,7 +158,9 @@ delay).
 | Settings images | `libsetupviews.so.1.0.0` rcc `setupres` |
 | DSP page / EQ images | `libcomdspviews.so.1.0.0` `dspimages`; `libcomeqviews.so.1.0.0` `images` |
 | Dialogs, top-bar tips | `libcomviews.so.1.0.0` `dialogimages`, `tipswidget`, `springframe` (registered from `.init_array` 0x41e08574…) |
-| Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg`; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
+| Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg` (file 0x4d20a, 38-byte stride), pointer table file 0x8182c; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
+| Wallpaper count / setter | `getSystemWallpaperNums` 0x41ee6688 (returns 5), `setSystemWallpaper` 0x41eeaf4c, `getSystemWallpaper` 0x41ee6c9c (FINDINGS 19.5) |
+| Charcoal wallpaper files (patch) | `/media/flash/nvm/wallpaper/wp3.png`, `wp4.png|jpg`, installed by `x3patch/patch.sh` |
 | Extract tool | `tools/rcc_extract.py` (dump or `--list`); `tools/rcc_tree.py` dumps the path trees |
 | libcomviews springframe rcc root | tree file 0x56d46, names +0x292, data +0xf12, end 0xa688f; `addw` at 0x2e20c/0x2e210 (init), 0x2e228/0x2e22c (cleanup) |
 | libhomelauncher rcc `image` root | tree 0x184ca, names 0x187a2, data 0x1900a (file) |

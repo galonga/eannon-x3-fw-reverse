@@ -30,6 +30,7 @@ class FirmwareProfile:
     tables_va: int
     tested_on_unit: bool
     sun: Optional["SunCoords"] = None   # day/night-by-sun patch; None = not ported to this firmware
+    wallpaper_paths: Optional[int] = None  # file offset of the 5 wallpaper path strings (38-byte stride); None = not ported
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ FIRMWARES_BY_STOCK_MD5: dict[str, FirmwareProfile] = {
         plt_exec_dimmer_state=0x41EE54B8,
         tables_va=0x41F30280,
         tested_on_unit=True,
+        wallpaper_paths=0x4D20A,   # FINDINGS 19.5; table of pointers at file 0x8182c
         sun=SunCoords(
             cave=0x41EF1D44,
             cave_end=0x41EF1F24,

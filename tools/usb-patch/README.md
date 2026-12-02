@@ -10,8 +10,12 @@ gemn_auto.sh            (tools/usb-diag, calls x3patch/patch.sh first)
 x3patch/patch.sh
 x3patch/mode            install | uninstall | status
 x3patch/payload/libinfomodule.so
+x3patch/payload/wallpaper/wp3.png (+ .md5)   optional: wallpaper files the build points at (FINDINGS 19.5)
 x3patch/log.txt         written by the unit
 ```
+With `payload/wallpaper/`, `install` first copies each file (md5 checked against its `.md5`, via a temp file) to
+`/media/flash/nvm/wallpaper/` and removes files there that the payload no longer has; any failure aborts before the
+library is touched. A payload without the folder removes `/media/flash/nvm/wallpaper/`, and `uninstall` removes it too.
 `patch.sh` refuses to install unless the unit's stock library matches a supported firmware
 and matches the payload's target stock build (`payload/libinfomodule.so.stock_md5`, defaulting
 to `X3_20250718` for legacy sticks):

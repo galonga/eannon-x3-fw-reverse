@@ -19,6 +19,7 @@ import customtkinter as ctk
 from .. import __version__
 from ..core.firmware import supported_firmware_summary
 from ..core.patch_engine import PatchError, PatchSelection, SunConfig
+from ..core import wallpaper as wallmod
 from ..core.sun import DST_RULES, PLACES, build_table, place_by_name, table_summary
 from ..core.reskin_engine import ALL_STOCK_PATHS as RESKIN_STOCK_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5, stock_needed
 from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files, load_stock_libinfomodule
@@ -123,6 +124,8 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_reskin_highlight = ctk.BooleanVar(value=False)
         self.var_patch_reskin_home = ctk.BooleanVar(value=False)
         self.var_patch_reskin_clock = ctk.BooleanVar(value=False)
+        self.var_patch_wallpaper = ctk.BooleanVar(value=False)
+        self.var_wall_own = ctk.StringVar(value="")   # path of the owner's picture for slot 4, "" = design
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
         self.var_undo_lib = ctk.BooleanVar(value=True)
@@ -540,9 +543,22 @@ class X3PatcherApp(ctk.CTk):
             home_card, text="Also make the home screen clock digits amber", variable=self.var_patch_reskin_clock,
         ).grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="w")
 
+        wall_card = add_patch_card(
+            10,
+            "Charcoal Wallpapers",
+            "Experimental • Untested • X3_20250718 • libinfomodule",
+            "Replaces the two colourful wallpapers in the picker (slot 3 pastel, slot 4 bokeh) with a charcoal one and a "
+            "charcoal one with a faint amber glow; slots 1, 2 and 5 stay stock. The wallpaper is the background of most "
+            "screens. The images go to /media/flash/nvm/wallpaper and are built into the same libinfomodule.so as "
+            "Patch B, so keep your other library patches ticked. Choose it afterwards in Settings → Wallpaper.",
+            self.var_patch_wallpaper,
+            warn=True,
+        )
+        self._build_wallpaper_controls(wall_card)
+
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=10, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=11, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -567,7 +583,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=11, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=12, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -942,6 +958,39 @@ class X3PatcherApp(ctk.CTk):
                 "You can still use Wi-Fi 40 MHz or prepare a read-only Diagnostics Stick to share logs and stock libinfomodule.so on GitHub.",
             )
 
+    def _build_wallpaper_controls(self, card: ctk.CTkFrame) -> None:
+        box = ctk.CTkFrame(card, fg_color="transparent")
+        box.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="ew")
+        label = ctk.CTkLabel(box, text="Slot 4: Amber horizon (built in)", text_color=MUTED_FG)
+
+        def refresh() -> None:
+            p = self.var_wall_own.get()
+            label.configure(text=f"Slot 4: your picture ({Path(p).name})" if p else "Slot 4: Amber horizon (built in)")
+
+        def choose() -> None:
+            path = filedialog.askopenfilename(
+                title="Your wallpaper (exactly 1024 x 600, JPEG or PNG)",
+                filetypes=[("JPEG / PNG", "*.jpg *.jpeg *.png"), ("All files", "*.*")],
+            )
+            if not path:
+                return
+            try:
+                wallmod.own_picture(4, Path(path).read_bytes())
+            except (OSError, wallmod.WallpaperError) as e:
+                messagebox.showwarning("Charcoal Wallpapers", str(e))
+                return
+            self.var_wall_own.set(path)
+            self.var_patch_wallpaper.set(True)
+            refresh()
+
+        def clear() -> None:
+            self.var_wall_own.set("")
+            refresh()
+
+        ctk.CTkButton(box, text="Use my own picture for slot 4…", width=220, command=choose).grid(row=0, column=0, sticky="w")
+        ctk.CTkButton(box, text="Use built-in", width=110, command=clear).grid(row=0, column=1, padx=(8, 0), sticky="w")
+        label.grid(row=1, column=0, columnspan=3, pady=(6, 0), sticky="w")
+
     def _on_emperor_toggled(self) -> None:
         if not self.var_patch_emperor.get() and self.var_patch_daynight.get():
             self.var_patch_daynight.set(False)
@@ -1049,6 +1098,15 @@ class X3PatcherApp(ctk.CTk):
                 messagebox.showwarning("Day / Night by Sunrise & Sunset", str(e))
                 return
 
+        walls: tuple = ()
+        if self.var_patch_wallpaper.get():
+            try:
+                own = Path(self.var_wall_own.get()).read_bytes() if self.var_wall_own.get() else None
+                walls = wallmod.default_set(own)
+            except (OSError, wallmod.WallpaperError) as e:
+                messagebox.showwarning("Charcoal Wallpapers", str(e))
+                return
+
         sel = PatchSelection(
             emperor_restore=self.var_patch_emperor.get(),
             daynight_ill=self.var_patch_daynight.get(),
@@ -1061,6 +1119,7 @@ class X3PatcherApp(ctk.CTk):
             reskin_clock=self.var_patch_reskin_clock.get(),
             daynight_sun=self.var_patch_sun.get(),
             sun=sun_cfg,
+            wallpapers=walls,
         )
         if not sel.needs_libinfomodule and not sel.wifi40 and not sel.needs_reskin:
             # Diagnostics-only stick!

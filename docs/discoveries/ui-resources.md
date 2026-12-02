@@ -118,11 +118,25 @@ All geometry is immediate constants in code. *decompiler*
   else points into (no relocation or stored pointer from outside). *parsed*
 - Only plain PNGs are re-encoded (65 of them, pixel-identical); `dialog_loading_animation.apng` keeps its bytes.
 - `libcomviews.so.1` `ce5f076813eefc66c3822cd6a1123513` (zlib 1.2.12). The v1.3.0 test still builds `1d6fe68e…`.
-- Not done yet: wallpapers, DAB tile, radio/phone plugin images.
+- Not done yet: DAB tile, radio/phone plugin images.
 
 ## Home clock digits (2026-12-02, built, not yet on the unit; FINDINGS 19.4)
 - `:/images/time/home_time_num_0..9.png`, `_colon`, `_am`, `_pm`: white with alpha only. `amber_solid` sets every
   visible pixel to the accent and keeps alpha; palette PNG when smaller (all 13 are, 8.3 KB). Same libcomviews shadow
   (tipswidget root). Optional in the patcher (checkbox on the home icons card), CLI `--clock`.
 - `libcomviews.so.1` icons + clock `73de3727cfc390bbe5df3eef79092f96`; clock only `ac4f34cd…`.
+
+## Charcoal wallpapers (2026-12-02, built, not yet on the unit; FINDINGS 19.5)
+- The picker's five slots are five path strings in `libinfomodule` (count fixed at 5). Rewriting a string to a file
+  path makes that slot load the file; nothing else changes, and every screen that draws the shared background
+  (`getBackupPixmap`) follows the chosen wallpaper.
+- Slots 3 (pastel gradient) and 4 (colour bokeh) clash with amber, so they become **Charcoal** (`#1e1e20`, vignette to
+  ~`#121214`) and **Amber horizon** (same, faint `#ffa000` glow from the bottom edge); 1 (blue feather), 2 (car
+  outline) and 5 (dark wave) stay stock. Slot 4 can be the owner's own 1024x600 JPEG/PNG instead (checked, not
+  re-encoded). Generated in pure Python (`tools/patcher/core/wallpaper.py`, 4x4 ordered dither against banding),
+  ~29 KB and ~99 KB.
+- Delivery: part of the `libinfomodule` build (patcher card "Charcoal Wallpapers"); the PNGs ride in
+  `x3patch/payload/wallpaper/` with `.md5` files and `patch.sh` installs them into `/media/flash/nvm/wallpaper/`
+  before the library, removes files a newer payload lacks, and deletes the folder on uninstall.
+- After install: Settings → Wallpaper, pick slot 3 or 4.
 

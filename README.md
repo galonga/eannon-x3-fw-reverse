@@ -74,6 +74,7 @@ the owner's go-ahead.**
 | **reskin-amber home icons** (22 white home tiles in amber: icons added to `libcomviews`' three resource trees, which shadow the home plugin's copies) | nvm library override (same script / patcher card) | Settings tile installed 2026-12-02 and works (FINDINGS 19.2); all tiles built (`ce5f0768…`, 19.3), **not installed** |
 | **reskin-amber home clock** (clock digits, colon, AM/PM tinted amber, same `libcomviews` shadow; optional) | same | built (icons + clock `73de3727…`, 19.4), **not installed** |
 | **Day/night by sun** (sunrise/sunset table for a chosen place; 50 ms `KeyTimer` hook + cave after patch C; headlights ignored; needs B) | nvm library override (patcher card or `tools/sun_daynight.py` + `x3patch`) | installed 2026-12-02 (Berlin, without patch C), loaded from nvm; a sunrise/sunset switch not yet observed (FINDINGS 20) |
+| **Charcoal wallpapers** (picker slots 3/4 point at `/media/flash/nvm/wallpaper/wp3.png`, `wp4`; Charcoal + Amber horizon, or own 1024x600 picture) | `libinfomodule` build + files via `x3patch` (patcher card) | built and tested on the host (FINDINGS 19.5), **not installed** |
 | **A: EQ restore gate** (`libsetupmodule.so` `0xaa1e`, `90 b1`→`12 e0`) | not delivered | only if EQ resets with a good `audio.EQ.custom` |
 
 Each patch is described in `patches/*.json` (offsets, bytes, md5s). Built binaries are not committed.
