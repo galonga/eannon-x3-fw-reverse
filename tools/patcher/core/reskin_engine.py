@@ -64,6 +64,8 @@ HOME_TEST_ICONS = ("home_btn_setup_n.png", "home_btn_setup_d.png")   # the Setti
 # every white glyph tile; Android Auto / CarPlay keep their brand colours, DAB is a coloured picture
 HOME_ICONS = tuple(f"home_btn_{t}_{s}.png" for t in ("airplay", "autolink", "auxin", "bt", "btphone", "camera",
                                                     "menu", "radio", "sd", "setup", "usb") for s in ("n", "d"))
+# the home clock: white digits, colon and AM/PM (alpha only), tinted solid
+HOME_CLOCK = tuple(f"time/home_time_{n}.png" for n in [f"num_{d}" for d in range(10)] + ["colon", "am", "pm"])
 
 BLUE_HUE = (165 / 360, 265 / 360)   # cyan .. blue-violet
 MIN_SAT = 0.15
@@ -402,6 +404,28 @@ def amber_glyph(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
     return _encode(w, h, 6, [bytes(r) for r in rows], 4)
 
 
+def amber_solid(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
+    """White-on-transparent artwork (the clock digits): every visible pixel becomes the accent,
+    alpha is kept. Palette-encoded when that is smaller (few alpha steps)."""
+    dec = png_decode(png)
+    if dec is None or dec[2] != 4:
+        raise ReskinError("clock image is not an 8-bit RGBA PNG")
+    w, h, _ch, rows = dec
+    for r in rows:
+        for x in range(0, len(r), 4):
+            if r[x + 3] and min(r[x : x + 3]) < 0xF0:
+                raise ReskinError("clock image is not white")
+    acc = tuple(int(accent[i : i + 2], 16) for i in (0, 2, 4))
+    px = [acc + (r[x + 3],) if r[x + 3] else (0, 0, 0, 0) for r in rows for x in range(0, len(r), 4)]
+    rgba = _encode(w, h, 6, [bytes(c for p in px[y * w : (y + 1) * w] for c in p) for y in range(h)], 4)
+    pal = sorted(set(px))
+    if len(pal) <= 256:
+        p = _encode_palette(w, h, px, pal)
+        if len(p) < len(rgba):
+            return p
+    return rgba
+
+
 def _same_pixels(a: bytes, b: bytes) -> bool:
     da, db = png_decode(a), png_decode(b)
     return da is not None and db is not None and da[:3] == db[:3] and da[3] == db[3]
@@ -500,7 +524,8 @@ def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ..
             raise ReskinError(f"{path} is not in libhomelauncher")
         if path in existing:
             raise ReskinError(f"{path} already exists in libcomviews")
-        amber[path] = amber_glyph(home[path].data, accent)
+        tint = amber_solid if icon.startswith("time/") else amber_glyph
+        amber[path] = tint(home[path].data, accent)
 
     # assign icons to roots in order, each to the first root that can still take it
     cands = {name: _lossless_candidates(rcc.files(r.top)) for name, _t, _a, r in roots}
@@ -561,10 +586,10 @@ def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ..
 
 
 # ------------------------------------------------------------------ build
-def stock_needed(settings: bool, highlight: bool, home: bool) -> list[str]:
+def stock_needed(settings: bool, highlight: bool, home: bool, clock: bool = False) -> list[str]:
     """Stock libraries (sonames / file names) the selected stages read."""
     return ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + (
-        [COMVIEWS, HOMELAUNCHER] if home else [])
+        [COMVIEWS, HOMELAUNCHER] if home or clock else [])
 
 
 @dataclass
@@ -585,15 +610,17 @@ def build_reskin(
     highlight: bool = False,
     accent: str = DEFAULT_ACCENT,
     home: bool = False,
+    clock: bool = False,
 ) -> ReskinPayload:
     """Build the selected stages from verified X3_20250718 stock libraries (keyed by soname;
     the home stage also needs HOMELAUNCHER, read only)."""
-    if not settings and not highlight and not home:
+    shadows = (HOME_ICONS if home else ()) + (HOME_CLOCK if clock else ())
+    if not settings and not highlight and not shadows:
         raise ReskinError("No reskin stage selected.")
     out = ReskinPayload()
-    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if home else [])
+    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if shadows else [])
     lines = [f"accent  #{accent.lower()}"]
-    for name in want + ([HOMELAUNCHER] if home else []):
+    for name in want + ([HOMELAUNCHER] if shadows else []):
         data = stock.get(name)
         if data is None:
             raise ReskinError(f"Stock {name} is required for the selected reskin stage.")
@@ -613,8 +640,9 @@ def build_reskin(
             out.summary[name] = {"colour-constants": 1}
         else:
             accent_hue(accent)
-            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], HOME_ICONS, accent.lower())
-            out.summary[name] = {"home-icons": len(rep["icons"]), "reencoded-lossless": rep["reencoded"]}
+            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], shadows, accent.lower())
+            out.summary[name] = {"home-icons": len(HOME_ICONS) if home else 0, "clock": len(HOME_CLOCK) if clock else 0,
+                                 "reencoded-lossless": rep["reencoded"]}
         out.files[name] = new
         out.md5s[name] = _md5(new)
         lines.append(f"{name}: stock {STOCK_MD5[name]} -> {out.md5s[name]} {out.summary[name]}")

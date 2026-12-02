@@ -76,6 +76,8 @@ The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and wri
 | `libsetupviews.so.1` | `89aaa1ea3fb53adf6172592a89f29588` | `a8a4c10f6478307808ee1126e8cd1200` |
 | `libcomwidgets.so.1` | `3672ff479db9e74d0a34172ec65268bd` | `82da33e0f9179d72b1cf6d638447c68b` |
 | `libcomviews.so.1` (home icons, patcher v1.5.0+) | `7386051092f69dcdae9a59ac74ac56bb` | `ce5f076813eefc66c3822cd6a1123513` |
+| `libcomviews.so.1` (home icons + clock, v1.6.0+) | `7386051092f69dcdae9a59ac74ac56bb` | `73de3727cfc390bbe5df3eef79092f96` |
+| `libcomviews.so.1` (clock only) | `7386051092f69dcdae9a59ac74ac56bb` | `ac4f34cdf3c7df4fe78a99b65a156621` |
 | `libcomviews.so.1` (v1.3.0 Settings-tile test) | `7386051092f69dcdae9a59ac74ac56bb` | `1d6fe68eb4832a2e0605db511106f7d1` |
 
 The `libsetupviews` md5 depends on the zlib build (CPython on Windows may ship zlib-ng): the stick checks the `.md5`

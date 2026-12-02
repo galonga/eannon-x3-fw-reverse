@@ -72,6 +72,7 @@ the owner's go-ahead.**
 | **wifi40** (adds `ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]` to `softap.conf`) | `/media/flash/nvm/softap.conf` | applied, verified after cold boots (`secondary_channel=1`) |
 | **reskin-amber** (Settings images recoloured to amber/graphite in `libsetupviews`; list highlight `#41d4eb`→`#ffa000` in `libcomwidgets`, 3 bytes) | nvm library override (`tools/usb-patch/reskin`, or the patcher GUI) | installed 2026-12-02; Launcher maps both from nvm, owner reports it works |
 | **reskin-amber home icons** (22 white home tiles in amber: icons added to `libcomviews`' three resource trees, which shadow the home plugin's copies) | nvm library override (same script / patcher card) | Settings tile installed 2026-12-02 and works (FINDINGS 19.2); all tiles built (`ce5f0768…`, 19.3), **not installed** |
+| **reskin-amber home clock** (clock digits, colon, AM/PM tinted amber, same `libcomviews` shadow; optional) | same | built (icons + clock `73de3727…`, 19.4), **not installed** |
 | **Day/night by sun** (sunrise/sunset table for a chosen place; 50 ms `KeyTimer` hook + cave after patch C; headlights ignored; needs B) | nvm library override (patcher card or `tools/sun_daynight.py` + `x3patch`) | installed 2026-12-02 (Berlin, without patch C), loaded from nvm; a sunrise/sunset switch not yet observed (FINDINGS 20) |
 | **A: EQ restore gate** (`libsetupmodule.so` `0xaa1e`, `90 b1`→`12 e0`) | not delivered | only if EQ resets with a good `audio.EQ.custom` |
 

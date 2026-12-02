@@ -122,6 +122,7 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_reskin_settings = ctk.BooleanVar(value=False)
         self.var_patch_reskin_highlight = ctk.BooleanVar(value=False)
         self.var_patch_reskin_home = ctk.BooleanVar(value=False)
+        self.var_patch_reskin_clock = ctk.BooleanVar(value=False)
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
         self.var_undo_lib = ctk.BooleanVar(value=True)
@@ -525,7 +526,7 @@ class X3PatcherApp(ctk.CTk):
             self.var_patch_reskin_highlight,
             warn=True,
         )
-        add_patch_card(
+        home_card = add_patch_card(
             9,
             "Amber Theme: Home Screen Icons",
             "Experimental • Settings tile works on one unit • Launcher library",
@@ -535,6 +536,9 @@ class X3PatcherApp(ctk.CTk):
             self.var_patch_reskin_home,
             warn=True,
         )
+        ctk.CTkCheckBox(
+            home_card, text="Also make the home screen clock digits amber", variable=self.var_patch_reskin_clock,
+        ).grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="w")
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
@@ -1054,6 +1058,7 @@ class X3PatcherApp(ctk.CTk):
             reskin_settings=self.var_patch_reskin_settings.get(),
             reskin_highlight=self.var_patch_reskin_highlight.get(),
             reskin_home=self.var_patch_reskin_home.get(),
+            reskin_clock=self.var_patch_reskin_clock.get(),
             daynight_sun=self.var_patch_sun.get(),
             sun=sun_cfg,
         )
@@ -1081,7 +1086,7 @@ class X3PatcherApp(ctk.CTk):
             return
 
         if sel.needs_reskin:
-            need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home)
+            need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home, sel.reskin_clock)
             missing = [n for n in need if n not in self._reskin_stock]
             if missing:
                 messagebox.showwarning(

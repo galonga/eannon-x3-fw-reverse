@@ -46,6 +46,7 @@ class PatchSelection:
     reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
     reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
     reskin_home: bool = False      # Amber home icons (libcomviews resource shadow, experimental)
+    reskin_clock: bool = False     # Amber home clock digits (same libcomviews, experimental)
     daynight_sun: bool = False     # Day/Night by sunrise/sunset instead of headlights (requires Patch B)
     sun: Optional["SunConfig"] = None
 
@@ -55,7 +56,7 @@ class PatchSelection:
 
     @property
     def needs_reskin(self) -> bool:
-        return self.reskin_settings or self.reskin_highlight or self.reskin_home
+        return self.reskin_settings or self.reskin_highlight or self.reskin_home or self.reskin_clock
 
     def validate(self) -> None:
         if self.daynight_ill and not self.emperor_restore:

@@ -93,6 +93,16 @@ class TestReskinEngine(unittest.TestCase):
         self.assertLess(b, 40)  # amber, not blue
         self.assertEqual(new[offs[1] - 4 : offs[2] + len(blue)], lib[offs[1] - 4 : offs[2] + len(blue)])
 
+    def test_amber_solid_keeps_alpha(self) -> None:
+        px = [(255, 255, 255, a) for a in (0, 64, 255, 128)] * 4
+        out = E.amber_solid(_png(4, 4, px))
+        self.assertTrue(E.png_well_formed(out))
+        w, h, ch, rows = E.png_decode(out)              # tiny image: RGBA is smaller than a palette
+        got = [tuple(r[x : x + 4]) for r in rows for x in range(0, len(r), 4)]
+        self.assertEqual(got, [(255, 160, 0, a) if a else (0, 0, 0, 0) for *_c, a in px])
+        with self.assertRaises(E.ReskinError):
+            E.amber_solid(_png(2, 2, [BLUE] * 4))         # only white artwork is tinted
+
     def test_movs_patch_and_guards(self) -> None:
         d = _fake_comwidgets()
         new = E.patch_movs_rgb(d, E.HIGHLIGHT_OFF, "ffa000", E.HIGHLIGHT_OLD)
@@ -312,6 +322,16 @@ class TestReskinRealFirmware(unittest.TestCase):
         self.assertEqual(after[apng].data, before[apng].data)
         for name in ("androidauto", "carplay", "dab"):
             self.assertNotIn(f"{E.HOME_ICON_DIR}home_btn_{name}_n.png", after)
+        self.assertEqual(built.md5s[E.COMVIEWS], "ce5f076813eefc66c3822cd6a1123513")
+
+        # icons + clock: 13 more files, all well-formed
+        both = E.build_reskin(stock, settings=False, home=True, clock=True)
+        self.assertEqual(both.md5s[E.COMVIEWS], "73de3727cfc390bbe5df3eef79092f96")
+        got = all_files(both.files[E.COMVIEWS])
+        self.assertEqual(len(got), len(before) + len(E.HOME_ICONS) + len(E.HOME_CLOCK))
+        for name in E.HOME_CLOCK:
+            self.assertTrue(E.png_well_formed(got[E.HOME_ICON_DIR + name].data))
+        self.assertEqual(E.stock_needed(False, False, False, True), [E.COMVIEWS, E.HOMELAUNCHER])
 
 
 class TestRcc(unittest.TestCase):

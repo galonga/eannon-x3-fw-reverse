@@ -199,7 +199,8 @@ def prepare_install_stick(
     reskin: Optional[ReskinPayload] = None
     if selection.needs_reskin:
         missing = [
-            n for n in stock_needed(selection.reskin_settings, selection.reskin_highlight, selection.reskin_home)
+            n for n in stock_needed(selection.reskin_settings, selection.reskin_highlight, selection.reskin_home,
+                         selection.reskin_clock)
             if not (reskin_stock or {}).get(n)
         ]
         if missing:
@@ -212,7 +213,7 @@ def prepare_install_stick(
             progress("Building amber theme libraries (recolouring images)...")
         reskin = build_reskin(
             reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight,
-            home=selection.reskin_home,
+            home=selection.reskin_home, clock=selection.reskin_clock,
         )
 
     if progress:
@@ -280,6 +281,8 @@ def prepare_install_stick(
                 "Amber theme (experimental): home screen icons in amber (libcomviews — loaded by the "
                 "Launcher itself; keep an Uninstall stick handy)"
             )
+        if selection.reskin_clock:
+            summary.append("Amber theme (experimental): home screen clock digits in amber (libcomviews)")
     else:
         _clear_reskin_payload(root)
         _write_lf(root / "reskin" / "mode", "status\n")

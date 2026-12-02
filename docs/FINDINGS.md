@@ -1050,6 +1050,15 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   the 12 add immediates differ; `tools/rcc_tree.py` dumps all three roots. *parsed (tests)*
 - Expected on the unit: all white home symbols amber. Relies on the same first-registration rule as 19.2 (confirmed). *inferred*
 
+### 19.4 Home clock digits in amber (2026-12-02, built, not on the unit)
+- The home clock is 13 images in `libhomelauncher`, loaded by path (`:/images/time/home_time_num_0..9.png`,
+  `_colon`, `_am`, `_pm`, strings in the library): pure white (`ffffff`/`fefeff`) with only the alpha varying, 10-24
+  colours each. *parsed + strings*
+- Tinted solid (every visible pixel becomes `#ffa000`, alpha kept) and stored as palette PNGs (8.3 KB for all 13);
+  they all go into the tipswidget root. Icons + clock: `libcomviews.so.1` `73de3727cfc390bbe5df3eef79092f96`
+  (73 PNGs re-encoded losslessly); clock only `ac4f34cdf3c7df4fe78a99b65a156621`; icons only still `ce5f0768…`. *parsed (tests)*
+- Expected on the unit: an amber clock on the home screen. Same route as 19.2/19.3. *inferred*
+
 ## 20. Day/night by sunrise & sunset (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/day-night-sun.md`)
 - **No location source on the unit.** `init.rc` defines `gpsserver`/`gpsmain`/`locserver` and a `gps_start` trigger
   (`insmod /usr/local/drivers/gps.ko`), but nothing fires it and none of those binaries or `gps.ko` are in the image.

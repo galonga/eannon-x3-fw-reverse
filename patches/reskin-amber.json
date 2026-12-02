@@ -27,10 +27,11 @@
    "patched_md5": "ce5f076813eefc66c3822cd6a1123513",
    "patched_md5_note": "zlib 1.2.12; depends on the zlib build like libsetupviews",
    "evidence": "parsed + assembly offline (FINDINGS 19.3); the Settings-tile test installed 2026-12-02 works (19.2); the all-tiles build is NOT run on the unit yet",
-   "previous_test_md5": "1d6fe68eb4832a2e0605db511106f7d1 (v1.3.0: Settings tile only, springframe root; installed 2026-12-02 and works)"
+   "previous_test_md5": "1d6fe68eb4832a2e0605db511106f7d1 (v1.3.0: Settings tile only, springframe root; installed 2026-12-02 and works)",
+   "clock_option": "optional: + 13 clock images (time/home_time_num_0..9, _colon, _am, _pm; white -> solid #ffa000, alpha kept, palette PNGs) in the tipswidget root; icons + clock md5 73de3727cfc390bbe5df3eef79092f96, clock only ac4f34cdf3c7df4fe78a99b65a156621 (FINDINGS 19.4); build with --clock"
   }
  ],
- "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes all three). Also offered by the USB patcher GUI (v1.2.0; home test card from v1.3.0, all home icons from v1.5.0).",
+ "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes all three). Also offered by the USB patcher GUI (v1.2.0; home test card from v1.3.0, all home icons from v1.5.0, clock option from v1.6.0).",
  "evidence": "parsed + assembly offline; installed on the unit 2026-12-02 (both files, patcher v1.2.0): after a cold boot Launcher maps both from /media/flash/nvm, owner reports the amber UI works (FINDINGS 19.1)",
  "risk": "libcomwidgets is linked by Launcher; if the UI does not start, set mode=uninstall and plug in"
 }
