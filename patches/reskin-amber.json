@@ -20,6 +20,6 @@
   }
  ],
  "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes both). Also offered by the USB patcher GUI v1.2.0 (Amber Theme cards).",
- "evidence": "parsed + assembly offline; tested against a fake unit root on the host; NOT run on the unit",
+ "evidence": "parsed + assembly offline; installed on the unit 2026-12-02 (both files, patcher v1.2.0): after a cold boot Launcher maps both from /media/flash/nvm, owner reports the amber UI works (FINDINGS 19.1)",
  "risk": "libcomwidgets is linked by Launcher; if the UI does not start, set mode=uninstall and plug in"
 }

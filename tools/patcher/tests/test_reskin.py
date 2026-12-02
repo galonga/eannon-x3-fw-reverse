@@ -177,7 +177,9 @@ class TestReskinInspector(unittest.TestCase):
                 "2026-12-02 11:00:00 status: Launcher pid 711 has libsetupviews from: /tmp/sp/media/flash/nvm/libsetupviews.so.1 \n"
                 "2026-12-02 11:00:00 status: Launcher pid 711 has libcomwidgets from: /tmp/sp/application/lib/libcomwidgets.so.1.0.0 \n"
                 "2026-12-02 11:00:00 status: libsetupviews.so.1 stock md5 89aa, nvm copy: abcd\n"
-                "2026-12-02 11:00:00 status: libcomwidgets.so.1 stock md5 3672, nvm copy: none\n",
+                "2026-12-02 11:00:00 status: libcomwidgets.so.1 stock md5 3672, nvm copy: none\n"
+                "2026-12-02 11:00:01 install: finished (check for ABORT lines above). Reboot (car off/on) to load, "
+                "then plug in again to check which copy Launcher maps.\n",
                 encoding="utf-8",
             )
             (root / "reskin" / "stock").mkdir()

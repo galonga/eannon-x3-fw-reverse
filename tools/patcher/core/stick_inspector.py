@@ -254,8 +254,10 @@ def inspect_usb_stick(usb_root: str | os.PathLike[str]) -> StickStatus:
                     st.reskin_loaded_from_nvm[name] = f"/media/flash/nvm/{name}" in line.split("from:", 1)[1]
                 elif f"status: {name} stock md5" in line and "nvm copy:" in line:
                     st.reskin_nvm[name] = line.split("nvm copy:", 1)[1].strip()
-            if "ABORT" in line:
-                st.reskin_aborts.append(line.split("ABORT", 1)[1].strip())
+            # Only real failures ("ABORT <soname>: why"); the closing line says "check for ABORT lines above".
+            m = re.search(r"\bABORT (\S+: .*)", line)
+            if m:
+                st.reskin_aborts.append(m.group(1).strip())
 
     # 5. Parse diag/
     diag_dir = root / "diag"

@@ -1,6 +1,6 @@
 # UI resources and the reskin route
-**Status:** analysed offline (2026-12-02). Stage 1 (amber Settings + list highlight) built and host-tested, **not run on
-the unit**: `patches/reskin-amber.json`, `tools/reskin.py`, `tools/usb-patch/reskin/`, and the USB patcher GUI (v1.2.0,
+**Status:** analysed offline (2026-12-02). Stage 1 (amber Settings + list highlight) **installed on the unit 2026-12-02 and
+working** (both libraries mapped from nvm after a cold boot; FINDINGS 19.1): `patches/reskin-amber.json`, `tools/reskin.py`, `tools/usb-patch/reskin/`, and the USB patcher GUI (v1.2.0,
 "Amber Theme" cards; engine `tools/patcher/core/reskin_engine.py`). FINDINGS 19.
 
 ## What the UI is made of

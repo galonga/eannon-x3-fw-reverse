@@ -70,7 +70,7 @@ the owner's go-ahead.**
 | **Language strings** (all 20 languages with tables, plus English fixes) | same library | in the same build |
 | **C: day/night follows live ILL at boot** (31 bytes in `libinfomodule.so`: call site `0x41ef2024`, cave `0x41ef1d2c`; needs B) | same library | on the unit (installed 2026-10-26), owner reports it works; `DimmerState` flips `true`/`false` with `DimmerLevel` 16/32 in the snapshots (FINDINGS 15.9) |
 | **wifi40** (adds `ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]` to `softap.conf`) | `/media/flash/nvm/softap.conf` | applied, verified after cold boots (`secondary_channel=1`) |
-| **reskin-amber** (Settings images recoloured to amber/graphite in `libsetupviews`; list highlight `#41d4eb`→`#ffa000` in `libcomwidgets`, 3 bytes) | nvm library override (`tools/usb-patch/reskin`, or the patcher GUI) | built offline, **not installed** |
+| **reskin-amber** (Settings images recoloured to amber/graphite in `libsetupviews`; list highlight `#41d4eb`→`#ffa000` in `libcomwidgets`, 3 bytes) | nvm library override (`tools/usb-patch/reskin`, or the patcher GUI) | installed 2026-12-02; Launcher maps both from nvm, owner reports it works |
 | **A: EQ restore gate** (`libsetupmodule.so` `0xaa1e`, `90 b1`→`12 e0`) | not delivered | only if EQ resets with a good `audio.EQ.custom` |
 
 Each patch is described in `patches/*.json` (offsets, bytes, md5s). Built binaries are not committed.

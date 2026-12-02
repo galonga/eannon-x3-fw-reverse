@@ -27,7 +27,7 @@
 > plugins cannot, but their images may be shadowed through an nvm `libcomviews` resource tree (Qt takes the first registration).
 > Step (1) done (FINDINGS 19: home layout is code constants; code accents are `#41d4eb` in libcomwidgets plus two in libcomviews,
 > the rest is images). Step (2) built: `patches/reskin-amber.json`, `tools/usb-patch/reskin`
-> (not installed; owner's go-ahead needed). Next: install stage 1 on the unit; (3) prototype the
+> (installed 2026-12-02, works; FINDINGS 19.1). Next: (3) prototype the
 > `libcomviews` shadow tree with one home icon. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
 > runs before Launcher opens `libhomelauncher` (then a bind mount could deliver them).
 

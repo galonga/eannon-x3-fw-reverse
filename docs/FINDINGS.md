@@ -1014,3 +1014,17 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   fake unit root on the host only. *parsed*
   The pure-Python decoder matches Pillow on all 97 stock PNGs; lossless outputs are pixel-exact to the intended recolour and the
   6 palette ones are within 14 levels per channel (mean < 1). The USB patcher (v1.2.0) builds the same payloads. *parsed*
+
+### 19.1 Stage 1 on the unit (2026-12-02)
+- Installed both stages at once from a patcher v1.2.0 stick (`reskin/log.txt`; the unit clock reads 2025-12-02). First run
+  (uptime 25.6 s): Launcher pid 711 mapped both stock copies from `/tmp/sp/application/lib/`; the script saved the stock libraries
+  to the stick, then `install: OK` for `libsetupviews.so.1` `a8a4c10f…` and `libcomwidgets.so.1` `82da33e0…` (nvm free 14356 KB
+  before, 13556 KB after). *runtime*
+- After a cold boot (uptime 16.5 s): Launcher pid 711 maps `/tmp/sp/media/flash/nvm/libsetupviews.so.1` and
+  `/tmp/sp/media/flash/nvm/libcomwidgets.so.1`, so the nvm override works for both. The owner reports the UI is amber and works.
+  No segfault/Oops in dmesg in any of the 5 snapshots. *runtime*
+- At 16.5 s uptime Launcher has already started and linked its soname libraries, so the USB hook runs after Launcher starts.
+  Whether `libhomelauncher` is opened later (which a bind mount would need) is still unknown: the snapshots don't list
+  plugin mappings. *runtime + inferred*
+- Patcher bug found and fixed: the safe-export summary said "ABORTED" because the script's closing line contains
+  "check for ABORT lines above"; the inspector now matches only `ABORT <soname>: …` lines. *host test*
