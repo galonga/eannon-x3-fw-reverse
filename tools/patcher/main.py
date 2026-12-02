@@ -15,6 +15,7 @@ if __package__ in (None, ""):
 from tools.patcher import __version__  # noqa: E402
 from tools.patcher.core.resources import (  # noqa: E402
     gemn_auto_script,
+    reskin_script,
     tables_final_path,
     wifi40_script,
     x3patch_script,
@@ -26,6 +27,7 @@ def _run_self_test(out_path: str | None = None) -> int:
     assert gemn_auto_script().startswith("#!/bin/sh\n"), "gemn_auto.sh missing or invalid"
     assert x3patch_script().startswith("#!/bin/sh\n"), "patch.sh missing or invalid"
     assert wifi40_script().startswith("#!/bin/sh\n"), "wifi40.sh missing or invalid"
+    assert reskin_script().startswith("#!/bin/sh\n"), "reskin.sh missing or invalid"
     assert tables_final_path().is_file(), "tables_final.json missing"
     msg = f"Eanon X3 Patcher v{__version__} self-test OK\n"
     if out_path:

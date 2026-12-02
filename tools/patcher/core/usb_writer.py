@@ -16,7 +16,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
-from .resources import gemn_auto_script, wifi40_script, x3patch_script
+from .reskin_engine import COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin
+from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
+
+RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS)
 
 
 class UsbWriteError(RuntimeError):
@@ -31,6 +34,7 @@ class WriteResult:
     payload: Optional[BuiltPayload]
     summary_lines: list[str]
     car_steps: list[str]
+    reskin: Optional[ReskinPayload] = None
 
 
 def _write_lf(path: Path, text: str) -> None:
@@ -45,10 +49,40 @@ def _write_base_scripts(root: Path) -> list[str]:
         (root / "gemn_auto.sh", gemn_auto_script()),
         (root / "x3patch" / "patch.sh", x3patch_script()),
         (root / "wifi40" / "wifi40.sh", wifi40_script()),
+        (root / "reskin" / "reskin.sh", reskin_script()),
     ]
     for path, content in targets:
         _write_lf(path, content)
         written.append(str(path.relative_to(root)))
+    return written
+
+
+def _clear_reskin_payload(root: Path, keep: tuple[str, ...] = ()) -> None:
+    """Remove reskin payload files not selected now (reskin.sh installs every payload present)."""
+    pdir = root / "reskin" / "payload"
+    for name in RESKIN_LIBS:
+        if name in keep:
+            continue
+        for p in (pdir / name, pdir / f"{name}.md5"):
+            if p.exists():
+                p.unlink()
+
+
+def _write_reskin_payload(root: Path, payload: ReskinPayload) -> list[str]:
+    pdir = root / "reskin" / "payload"
+    pdir.mkdir(parents=True, exist_ok=True)
+    _clear_reskin_payload(root, keep=tuple(payload.files))
+    written: list[str] = []
+    for name, data in payload.files.items():
+        p = pdir / name
+        p.write_bytes(data)
+        disk_md5 = hashlib.md5(p.read_bytes()).hexdigest()
+        if disk_md5 != payload.md5s[name]:
+            raise UsbWriteError(f"USB write verification failed for {name}: wrote {payload.md5s[name]}, read back {disk_md5}")
+        _write_lf(pdir / f"{name}.md5", payload.md5s[name] + "\n")
+        written.extend([f"reskin/payload/{name}", f"reskin/payload/{name}.md5"])
+    _write_lf(pdir / "BUILD.txt", payload.build_txt)
+    written.append("reskin/payload/BUILD.txt")
     return written
 
 
@@ -105,13 +139,15 @@ def prepare_read_from_car_stick(
     written = _write_base_scripts(root)
     _write_lf(root / "x3patch" / "mode", "status\n")
     _write_lf(root / "wifi40" / "mode", "status\n")
-    written.extend(["x3patch/mode", "wifi40/mode"])
+    _write_lf(root / "reskin" / "mode", "status\n")
+    written.extend(["x3patch/mode", "wifi40/mode", "reskin/mode"])
     written.extend(_set_extras_flag(root, diag_extras))
 
     wait_s = "90 seconds" if diag_extras else "45–60 seconds"
     summary = [
         "Mode: READ-ONLY (changes NOTHING on your head unit)",
         "Copies your unit's stock libinfomodule.so to x3patch/stock/ so patches can be built without a firmware zip",
+        "Copies the stock UI libraries for the amber theme to reskin/stock/",
         "Collects diagnostic logs and settings snapshots into diag/",
     ]
     if diag_extras:
@@ -136,8 +172,13 @@ def prepare_install_stick(
     selection: PatchSelection,
     stock_bytes: Optional[bytes] = None,
     progress: Optional[Callable[[str], None]] = None,
+    reskin_stock: Optional[dict[str, bytes]] = None,
 ) -> WriteResult:
-    """Build selected patches and write an install USB stick."""
+    """Build selected patches and write an install USB stick.
+
+    `reskin_stock` maps soname (`libsetupviews.so.1`, `libcomwidgets.so.1`) to the verified
+    stock X3_20250718 library, needed only when a reskin stage is selected.
+    """
     selection.validate()
     root = Path(usb_root)
     if not root.is_dir():
@@ -153,6 +194,24 @@ def prepare_install_stick(
         if progress:
             progress("Building patched libinfomodule.so...")
         payload = build_libinfomodule(stock_bytes, selection)
+
+    reskin: Optional[ReskinPayload] = None
+    if selection.needs_reskin:
+        missing = [
+            n for n, on in ((SETUPVIEWS, selection.reskin_settings), (COMWIDGETS, selection.reskin_highlight))
+            if on and not (reskin_stock or {}).get(n)
+        ]
+        if missing:
+            raise UsbWriteError(
+                "The amber theme needs the stock UI libraries " + ", ".join(missing) + " (X3_20250718). "
+                "Load the firmware ZIP / ISPBOOOT.BIN in Step 1, or plug a read-only car stick into the car once "
+                "so reskin/stock/ is filled."
+            )
+        if progress:
+            progress("Building amber theme libraries (recolouring images)...")
+        reskin = build_reskin(
+            reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight
+        )
 
     if progress:
         progress("Writing installer scripts (LF line endings)...")
@@ -198,6 +257,23 @@ def prepare_install_stick(
         _write_lf(root / "x3patch" / "mode", "status\n")
         written.append("x3patch/mode")
 
+    if reskin is not None:
+        if progress:
+            progress("Copying amber theme libraries to USB stick...")
+        written.extend(_write_reskin_payload(root, reskin))
+        _write_lf(root / "reskin" / "mode", "install\n")
+        if selection.reskin_settings:
+            summary.append("Amber theme (experimental): Settings images recoloured to amber / graphite (libsetupviews)")
+        if selection.reskin_highlight:
+            summary.append(
+                "Amber theme (experimental): list highlight colour (libcomwidgets — loaded by the Launcher itself; "
+                "keep an Uninstall stick handy)"
+            )
+    else:
+        _clear_reskin_payload(root)
+        _write_lf(root / "reskin" / "mode", "status\n")
+    written.append("reskin/mode")
+
     if selection.wifi40:
         _write_lf(root / "wifi40" / "mode", "apply\n")
         summary.append("Wi-Fi 40 MHz (HT40) for smoother wireless Android Auto / CarPlay (with auto-undo)")
@@ -223,7 +299,7 @@ def prepare_install_stick(
     written.append("README_X3_PATCHER.txt")
     if progress:
         progress("USB stick verified and ready!")
-    return WriteResult("install", str(root), written, payload, summary, steps)
+    return WriteResult("install", str(root), written, payload, summary, steps, reskin)
 
 
 def prepare_uninstall_stick(
@@ -231,9 +307,10 @@ def prepare_uninstall_stick(
     uninstall_lib: bool = True,
     undo_wifi40: bool = True,
     progress: Optional[Callable[[str], None]] = None,
+    undo_reskin: bool = True,
 ) -> WriteResult:
     """Prepare a recovery/uninstall USB stick that removes selected overrides."""
-    if not uninstall_lib and not undo_wifi40:
+    if not uninstall_lib and not undo_wifi40 and not undo_reskin:
         raise UsbWriteError("Select at least one patch to uninstall/undo.")
     root = Path(usb_root)
     if not root.is_dir():
@@ -244,7 +321,8 @@ def prepare_uninstall_stick(
     written = _write_base_scripts(root)
     _write_lf(root / "x3patch" / "mode", "uninstall\n" if uninstall_lib else "status\n")
     _write_lf(root / "wifi40" / "mode", "undo\n" if undo_wifi40 else "status\n")
-    written.extend(["x3patch/mode", "wifi40/mode"])
+    _write_lf(root / "reskin" / "mode", "uninstall\n" if undo_reskin else "status\n")
+    written.extend(["x3patch/mode", "wifi40/mode", "reskin/mode"])
     _set_extras_flag(root, False)
 
     summary: list[str] = []
@@ -252,6 +330,8 @@ def prepare_uninstall_stick(
         summary.append("Remove /media/flash/nvm/libinfomodule.so (restores stock Emperor/Day-Night/UI strings)")
     if undo_wifi40:
         summary.append("Remove ht_capab from /media/flash/nvm/softap.conf (restores stock 20 MHz Wi-Fi AP)")
+    if undo_reskin:
+        summary.append("Remove the amber theme libraries from /media/flash/nvm (restores the stock blue UI)")
 
     steps = [
         "Safely eject this USB stick from your computer.",

@@ -1,6 +1,7 @@
 # UI resources and the reskin route
 **Status:** analysed offline (2026-12-02). Stage 1 (amber Settings + list highlight) built and host-tested, **not run on
-the unit**: `patches/reskin-amber.json`, `tools/reskin.py`, `tools/usb-patch/reskin/`. FINDINGS 19.
+the unit**: `patches/reskin-amber.json`, `tools/reskin.py`, `tools/usb-patch/reskin/`, and the USB patcher GUI (v1.2.0,
+"Amber Theme" cards; engine `tools/patcher/core/reskin_engine.py`). FINDINGS 19.
 
 ## What the UI is made of
 - Qt Widgets (no QML, no `.qss` files). Screen 1024x600 (all five stock wallpapers). *parsed*
@@ -84,7 +85,7 @@ All geometry is immediate constants in code. *decompiler*
   a patched plugin from nvm could deliver layout changes without a reflash.
 
 ## Stage 1 build (2026-12-02)
-- `libsetupviews`: 39 of 97 PNGs recoloured (31 lossless, 8 re-encoded as palette PNGs to fit), 55 had no blue, 3 left
+- `libsetupviews`: 39 of 97 PNGs recoloured (33 lossless, 6 re-encoded as palette PNGs to fit), 55 had no blue, 3 left
   alone on purpose: the key-light colour swatches (blue 0x58b77, cyan 0x68822) and the colour wheel (0x63d42), because
   they show a real colour. Bright blue -> amber (hue of `#ffa000`), mid/dark navy -> neutral graphite. *parsed*
 - `libcomwidgets`: list highlight `#41d4eb` -> `#ffa000` (3 immediates). *assembly*

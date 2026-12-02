@@ -1,0 +1,402 @@
+"""Pure-Python amber reskin for Eanon X3 UI libraries (no Pillow, no external tools).
+
+The X3 UI libraries embed their images as uncompressed Qt rcc entries: a 4-byte big-endian
+length followed by the raw PNG. This module recolours those PNGs in place (bright blue/cyan ->
+accent hue, dark/mid navy -> neutral graphite) and patches `movs` colour immediates.
+
+Stages (docs/discoveries/ui-resources.md, patches/reskin-amber.json):
+  - libsetupviews.so.1: Settings images (39 of 97 PNGs change; colour swatches skipped)
+  - libcomwidgets.so.1: list highlight colour, 3 immediates in styleDelegate::paint
+
+Every image keeps its rcc entry offset and the library keeps its size: a re-encoded PNG must
+fit the original slot (lossless first, then exact palette, then a quantised palette), or the
+image is left as stock. Output bytes depend only on this code and the zlib build.
+"""
+from __future__ import annotations
+
+import colorsys
+import hashlib
+import re
+import struct
+import zlib
+from dataclasses import dataclass, field
+from typing import Optional
+
+# ---- X3_20250718 targets (FINDINGS 19) ----
+SETUPVIEWS = "libsetupviews.so.1"
+COMWIDGETS = "libcomwidgets.so.1"
+SPAPP_PATHS = {
+    SETUPVIEWS: "lib/libsetupviews.so.1.0.0",
+    COMWIDGETS: "lib/libcomwidgets.so.1.0.0",
+}
+STOCK_MD5 = {
+    SETUPVIEWS: "89aaa1ea3fb53adf6172592a89f29588",
+    COMWIDGETS: "3672ff479db9e74d0a34172ec65268bd",
+}
+DEFAULT_ACCENT = "ffa000"
+# PNGs that show a real colour (key-light swatches blue/cyan, colour wheel): never recolour
+SETUPVIEWS_SKIP = (0x58B77, 0x68822, 0x63D42)
+# styleDelegate::paint: movs r1,#0x41; movs r2,#0xd4; movs r3,#0xeb (list highlight #41d4eb)
+HIGHLIGHT_OFF = 0x1FD32
+HIGHLIGHT_OLD = "41d4eb"
+
+BLUE_HUE = (165 / 360, 265 / 360)   # cyan .. blue-violet
+MIN_SAT = 0.15
+DARK, BRIGHT = 0.62, 0.88            # V ramp: <=DARK -> neutral graphite, >=BRIGHT -> accent
+
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+PNG_END = b"IEND\xaeB`\x82"
+
+
+class ReskinError(ValueError):
+    """Raised when a reskin input is not the expected stock build or a patch site does not match."""
+
+
+# ------------------------------------------------------------------ rcc entries
+def rcc_png_entries(data: bytes) -> list[tuple[int, int, int, int]]:
+    """(offset, length, width, height) of each embedded PNG with a valid rcc length prefix."""
+    out = []
+    for m in re.finditer(re.escape(PNG_SIG), data):
+        s = m.start()
+        if s < 4:
+            continue
+        n = int.from_bytes(data[s - 4 : s], "big")
+        e = data.find(PNG_END, s)
+        if e < 0 or e + 8 - s != n:
+            continue
+        w, h = struct.unpack(">II", data[s + 16 : s + 24])
+        out.append((s, n, w, h))
+    return out
+
+
+# ------------------------------------------------------------------ PNG codec
+def _chunks(png: bytes):
+    i = 8
+    while i + 8 <= len(png):
+        ln, typ = struct.unpack(">I4s", png[i : i + 8])
+        yield typ, png[i + 8 : i + 8 + ln]
+        i += 12 + ln
+
+
+def _paeth(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def png_decode(png: bytes) -> Optional[tuple[int, int, int, list[bytearray]]]:
+    """Decode an 8-bit non-interlaced RGB/RGBA PNG to (w, h, channels, rows). None if unsupported."""
+    if png[:8] != PNG_SIG:
+        return None
+    ihdr = None
+    idat = bytearray()
+    for typ, body in _chunks(png):
+        if typ == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif typ == b"IDAT":
+            idat += body
+    if ihdr is None:
+        return None
+    w, h, depth, ctype, _comp, _filt, interlace = ihdr
+    if depth != 8 or ctype not in (2, 6) or interlace != 0:
+        return None
+    ch = 4 if ctype == 6 else 3
+    stride = w * ch
+    raw = zlib.decompress(bytes(idat))
+    rows: list[bytearray] = []
+    prev = bytearray(stride)
+    i = 0
+    for _ in range(h):
+        ft = raw[i]
+        cur = bytearray(raw[i + 1 : i + 1 + stride])
+        i += 1 + stride
+        if ft == 1:
+            for x in range(ch, stride):
+                cur[x] = (cur[x] + cur[x - ch]) & 0xFF
+        elif ft == 2:
+            for x in range(stride):
+                cur[x] = (cur[x] + prev[x]) & 0xFF
+        elif ft == 3:
+            for x in range(stride):
+                left = cur[x - ch] if x >= ch else 0
+                cur[x] = (cur[x] + ((left + prev[x]) >> 1)) & 0xFF
+        elif ft == 4:
+            for x in range(stride):
+                left = cur[x - ch] if x >= ch else 0
+                ul = prev[x - ch] if x >= ch else 0
+                cur[x] = (cur[x] + _paeth(left, prev[x], ul)) & 0xFF
+        elif ft != 0:
+            return None
+        rows.append(cur)
+        prev = cur
+    return w, h, ch, rows
+
+
+def png_well_formed(png: bytes) -> bool:
+    """Signature, chunk CRCs, IHDR and an IDAT stream of exactly the right size."""
+    if png[:8] != PNG_SIG:
+        return False
+    i, ihdr, idat, end = 8, None, bytearray(), False
+    while i + 12 <= len(png):
+        ln, typ = struct.unpack(">I4s", png[i : i + 8])
+        body = png[i + 8 : i + 8 + ln]
+        if struct.unpack(">I", png[i + 8 + ln : i + 12 + ln])[0] != zlib.crc32(typ + body) & 0xFFFFFFFF:
+            return False
+        if typ == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif typ == b"IDAT":
+            idat += body
+        elif typ == b"IEND":
+            end = True
+            break
+        i += 12 + ln
+    if not end or ihdr is None or ihdr[2] != 8 or ihdr[6] != 0:
+        return False
+    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(ihdr[3])
+    if bpp is None:
+        return False
+    try:
+        return len(zlib.decompress(bytes(idat))) == ihdr[1] * (1 + ihdr[0] * bpp)
+    except zlib.error:
+        return False
+
+
+def _filter_row(ft: int, cur: bytes, prev: bytes, bpp: int) -> bytes:
+    n = len(cur)
+    if ft == 0:
+        return cur
+    out = bytearray(n)
+    for x in range(n):
+        left = cur[x - bpp] if x >= bpp else 0
+        up = prev[x]
+        if ft == 1:
+            p = left
+        elif ft == 2:
+            p = up
+        elif ft == 3:
+            p = (left + up) >> 1
+        else:
+            p = _paeth(left, up, prev[x - bpp] if x >= bpp else 0)
+        out[x] = (cur[x] - p) & 0xFF
+    return bytes(out)
+
+
+def _png_chunk(typ: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + typ + body + struct.pack(">I", zlib.crc32(typ + body) & 0xFFFFFFFF)
+
+
+def _encode(w: int, h: int, ctype: int, rows: list[bytes], bpp: int, extra: bytes = b"") -> bytes:
+    """Smallest of: each fixed filter, and per-row min-sum adaptive; zlib level 9."""
+    stride = len(rows[0]) if rows else 0
+    zero = bytes(stride)
+    per_filter = []
+    for ft in range(5):
+        prev = zero
+        fr = []
+        for r in rows:
+            fr.append(_filter_row(ft, r, prev, bpp))
+            prev = r
+        per_filter.append(fr)
+    candidates = [b"".join(bytes([ft]) + per_filter[ft][y] for y in range(h)) for ft in range(5)]
+    adaptive = bytearray()
+    for y in range(h):
+        best = min(range(5), key=lambda ft: sum(v if v < 128 else 256 - v for v in per_filter[ft][y]))
+        adaptive += bytes([best]) + per_filter[best][y]
+    candidates.append(bytes(adaptive))
+    best_idat = None
+    for raw in candidates:
+        for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED):
+            co = zlib.compressobj(9, zlib.DEFLATED, 15, 9, strategy)
+            z = co.compress(raw) + co.flush()
+            if best_idat is None or len(z) < len(best_idat):
+                best_idat = z
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0)
+    return PNG_SIG + _png_chunk(b"IHDR", ihdr) + extra + _png_chunk(b"IDAT", best_idat or b"") + _png_chunk(b"IEND", b"")
+
+
+def _encode_palette(w: int, h: int, pixels: list[tuple[int, int, int, int]], palette: list[tuple[int, int, int, int]]) -> bytes:
+    index = {c: i for i, c in enumerate(palette)}
+    rows = [bytes(index[pixels[y * w + x]] for x in range(w)) for y in range(h)]
+    plte = b"".join(bytes(c[:3]) for c in palette)
+    alphas = bytes(c[3] for c in palette).rstrip(b"\xff")
+    extra = _png_chunk(b"PLTE", plte) + (_png_chunk(b"tRNS", alphas) if alphas else b"")
+    return _encode(w, h, 3, rows, 1, extra)
+
+
+def _quantize(pixels: list[tuple[int, int, int, int]], colors: int) -> tuple[list, list]:
+    """Popularity quantiser on a 4-bit-per-channel RGBA grid; returns (mapped pixels, palette)."""
+    buckets: dict[tuple[int, int, int, int], list[int]] = {}
+    for p in pixels:
+        k = (p[0] >> 4, p[1] >> 4, p[2] >> 4, p[3] >> 4)
+        acc = buckets.setdefault(k, [0, 0, 0, 0, 0])
+        acc[0] += p[0]; acc[1] += p[1]; acc[2] += p[2]; acc[3] += p[3]; acc[4] += 1
+    top = sorted(buckets.items(), key=lambda kv: (-kv[1][4], kv[0]))[:colors]
+    palette = [tuple(round(a[i] / a[4]) for i in range(4)) for _, a in top]
+    cache: dict[tuple[int, int, int, int], tuple[int, int, int, int]] = {}
+
+    def nearest(p):
+        c = cache.get(p)
+        if c is None:
+            c = min(palette, key=lambda q: (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 + (q[2] - p[2]) ** 2 + 2 * (q[3] - p[3]) ** 2)
+            cache[p] = c
+        return c
+
+    return [nearest(p) for p in pixels], sorted(set(palette))
+
+
+# ------------------------------------------------------------------ recolour
+def _smooth(a: float, b: float, x: float) -> float:
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def recolor_pixel(r: int, g: int, b: int, acc_h: float) -> Optional[tuple[int, int, int]]:
+    h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    if s < MIN_SAT or not (BLUE_HUE[0] <= h <= BLUE_HUE[1]):
+        return None
+    k = _smooth(MIN_SAT, MIN_SAT + 0.12, s)
+    w = _smooth(DARK, BRIGHT, v)
+    ar, ag, ab = colorsys.hsv_to_rgb(acc_h, s, v)
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+    nr = w * ar * 255 + (1 - w) * lum
+    ng = w * ag * 255 + (1 - w) * lum
+    nb = w * ab * 255 + (1 - w) * lum
+    out = (round(k * nr + (1 - k) * r), round(k * ng + (1 - k) * g), round(k * nb + (1 - k) * b))
+    return out if out != (r, g, b) else None
+
+
+def accent_hue(accent: str) -> float:
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", accent):
+        raise ReskinError(f"Accent must be RRGGBB hex, got {accent!r}")
+    return colorsys.rgb_to_hsv(*(int(accent[i : i + 2], 16) / 255 for i in (0, 2, 4)))[0]
+
+
+def recolor_png(png: bytes, limit: int, acc_h: float) -> tuple[Optional[bytes], int, str]:
+    """Return (new PNG or None, pixels changed, how). `how` is unchanged/unsupported/lossless/palette*/too-big."""
+    dec = png_decode(png)
+    if dec is None:
+        return None, 0, "unsupported"
+    w, h, ch, rows = dec
+    changed = 0
+    for row in rows:
+        for x in range(0, len(row), ch):
+            if ch == 4 and row[x + 3] == 0:
+                continue
+            n = recolor_pixel(row[x], row[x + 1], row[x + 2], acc_h)
+            if n:
+                row[x], row[x + 1], row[x + 2] = n
+                changed += 1
+    if not changed:
+        return None, 0, "unchanged"
+    new = _encode(w, h, 6 if ch == 4 else 2, [bytes(r) for r in rows], ch)
+    if len(new) <= limit:
+        return new, changed, "lossless"
+    pixels = [
+        tuple(r[x : x + 4]) if ch == 4 else (r[x], r[x + 1], r[x + 2], 255)
+        for r in rows
+        for x in range(0, len(r), ch)
+    ]
+    uniq = sorted(set(pixels))
+    if len(uniq) <= 256:
+        new = _encode_palette(w, h, pixels, uniq)
+        if len(new) <= limit:
+            return new, changed, "palette-exact"
+    for colors in (256, 128, 64, 32):
+        mapped, pal = _quantize(pixels, colors)
+        new = _encode_palette(w, h, mapped, pal)
+        if len(new) <= limit:
+            return new, changed, f"palette{colors}"
+    return None, changed, "too-big"
+
+
+def recolor_library(data: bytes, accent: str = DEFAULT_ACCENT, skip: tuple[int, ...] = ()) -> tuple[bytes, list[dict]]:
+    """Recolour every embedded PNG in place. Returns (new bytes, per-image report)."""
+    acc_h = accent_hue(accent)
+    d = bytearray(data)
+    report = []
+    before = rcc_png_entries(data)
+    for s, n, w, h in before:
+        rec = {"offset": s, "size": n, "dims": f"{w}x{h}"}
+        if s in skip:
+            rec["result"] = "skipped"
+        else:
+            new, changed, how = recolor_png(bytes(data[s : s + n]), n, acc_h)
+            rec.update(result=how, pixels_changed=changed)
+            if new is not None:
+                d[s - 4 : s] = len(new).to_bytes(4, "big")
+                d[s : s + len(new)] = new
+                rec["new_size"] = len(new)
+        report.append(rec)
+    after = rcc_png_entries(bytes(d))
+    if [e[0] for e in after] != [e[0] for e in before] or len(d) != len(data):
+        raise ReskinError("rcc entry table changed after rewrite")
+    for (s, n, _w, _h), rec in zip(after, report):
+        if "new_size" in rec and not png_well_formed(bytes(d[s : s + n])):
+            raise ReskinError(f"re-encoded PNG at {s:#x} is malformed")
+    return bytes(d), report
+
+
+def patch_movs_rgb(data: bytes, off: int, rgb: str, expect_old: Optional[str] = None) -> bytes:
+    """Rewrite `movs r1,#R; movs r2,#G; movs r3,#B` (Thumb, 6 bytes) at file offset `off`."""
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", rgb):
+        raise ReskinError(f"Colour must be RRGGBB hex, got {rgb!r}")
+    d = bytearray(data)
+    for i, reg in enumerate((0x21, 0x22, 0x23)):
+        if d[off + 2 * i + 1] != reg:
+            raise ReskinError(f"{off + 2 * i:#x}: expected movs r{i + 1},#imm, found opcode byte {d[off + 2 * i + 1]:#04x}")
+    old = bytes(d[off : off + 6 : 2]).hex()
+    if expect_old is not None and old != expect_old.lower():
+        raise ReskinError(f"{off:#x}: expected colour #{expect_old}, found #{old}")
+    for i in range(3):
+        d[off + 2 * i] = int(rgb[2 * i : 2 * i + 2], 16)
+    return bytes(d)
+
+
+# ------------------------------------------------------------------ build
+@dataclass
+class ReskinPayload:
+    files: dict[str, bytes] = field(default_factory=dict)       # soname -> bytes
+    md5s: dict[str, str] = field(default_factory=dict)
+    summary: dict[str, dict[str, int]] = field(default_factory=dict)
+    build_txt: str = ""
+
+
+def _md5(b: bytes) -> str:
+    return hashlib.md5(b).hexdigest()
+
+
+def build_reskin(
+    stock: dict[str, bytes],
+    settings: bool = True,
+    highlight: bool = False,
+    accent: str = DEFAULT_ACCENT,
+) -> ReskinPayload:
+    """Build the selected stages from verified X3_20250718 stock libraries (keyed by soname)."""
+    if not settings and not highlight:
+        raise ReskinError("No reskin stage selected.")
+    out = ReskinPayload()
+    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else [])
+    lines = [f"accent  #{accent.lower()}"]
+    for name in want:
+        data = stock.get(name)
+        if data is None:
+            raise ReskinError(f"Stock {name} is required for the selected reskin stage.")
+        got = _md5(data)
+        if got != STOCK_MD5[name]:
+            raise ReskinError(f"Refusing to reskin: stock {name} md5 is {got}, expected {STOCK_MD5[name]} (X3_20250718).")
+        if name == SETUPVIEWS:
+            new, report = recolor_library(data, accent, SETUPVIEWS_SKIP)
+            counts: dict[str, int] = {}
+            for r in report:
+                counts[r["result"]] = counts.get(r["result"], 0) + 1
+            out.summary[name] = counts
+        else:
+            new = patch_movs_rgb(data, HIGHLIGHT_OFF, accent, HIGHLIGHT_OLD)
+            out.summary[name] = {"colour-constants": 1}
+        out.files[name] = new
+        out.md5s[name] = _md5(new)
+        lines.append(f"{name}: stock {STOCK_MD5[name]} -> {out.md5s[name]} {out.summary[name]}")
+    out.build_txt = "\n".join(lines) + "\n"
+    return out

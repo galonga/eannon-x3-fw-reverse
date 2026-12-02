@@ -40,10 +40,16 @@ class PatchSelection:
     ui_strings: bool = True        # Language string fixes (tables_final.json)
     wifi40: bool = False           # HT40 Wi-Fi AP (softap.conf, no libinfomodule change)
     diag_extras: bool = False      # Optional extras.flag for deeper hardware/UART diagnostics
+    reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
+    reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
 
     @property
     def needs_libinfomodule(self) -> bool:
         return self.emperor_restore or self.daynight_ill or self.ui_strings
+
+    @property
+    def needs_reskin(self) -> bool:
+        return self.reskin_settings or self.reskin_highlight
 
     def validate(self) -> None:
         if self.daynight_ill and not self.emperor_restore:

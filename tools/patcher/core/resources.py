@@ -42,3 +42,7 @@ def x3patch_script() -> str:
 
 def wifi40_script() -> str:
     return read_text_lf("tools", "usb-patch", "wifi40", "wifi40.sh")
+
+
+def reskin_script() -> str:
+    return read_text_lf("tools", "usb-patch", "reskin", "reskin.sh")

@@ -16,9 +16,11 @@ A friendly, step-by-step desktop app for preparing Eanon X3 (`X3_20250718` and `
      - **Day / Night Follows Headlights (Patch C)** — stops the screen from starting stuck in dim night mode (requires Patch B).
      - **UI Language & Translation Fixes** — fixes broken/untranslated labels across 20 languages.
      - **Wi-Fi 40 MHz (`wifi40`)** — upgrades the 5 GHz wireless AA/CarPlay AP to HT40, with automatic self-undo if Wi-Fi doesn't start.
+     - **Amber Theme: Settings Screens** *(experimental, X3_20250718 only, untested on a unit)* — recolours the blue accents in Settings to amber and the steel-blue panels to graphite (`libsetupviews.so.1` nvm override). Needs the firmware ZIP / `ISPBOOOT.BIN`, or a read-only car stick that has been plugged in once (it copies the stock UI libraries to `reskin/stock/`).
+     - **Amber Theme: List Highlight Colour** *(experimental)* — amber instead of cyan for selected list rows (`libcomwidgets.so.1`, 3 bytes). The Launcher loads this library, so add it only after the Settings theme worked.
      - **Diagnostics & Logging** — automatically saves redacted logs to `diag/` (with an optional deep hardware/input capture toggle for developers; for random reboot reports, leave it off and just export the normal logs).
    - **Step 3 — Car Guide & Status:** Follow the numbered in-car checklist, then plug the stick back into your PC and click **Inspect USB Stick Now** or **Export Safe Diagnostics (.zip)** to share privacy-scrubbed logs on GitHub.
-   - **Step 4 — Undo / Restore:** 1-click uninstall/recovery stick that cleanly removes overrides and restores stock behaviour.
+   - **Step 4 — Undo / Restore:** 1-click uninstall/recovery stick that cleanly removes overrides (library patches, Wi-Fi 40 MHz, amber theme) and restores stock behaviour.
 
 ## Safety Guarantees
 

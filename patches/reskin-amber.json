@@ -7,19 +7,19 @@
    "lib": "libsetupviews.so.1 (stock /application/lib/libsetupviews.so.1.0.0)",
    "stock_md5": "89aaa1ea3fb53adf6172592a89f29588",
    "change": "39 of 97 embedded rcc PNGs recoloured in place (bright blue/cyan -> amber hue of #ffa000, dark/mid navy -> neutral graphite); key-light swatches 0x58b77 (blue), 0x68822 (cyan) and colour wheel 0x63d42 left alone. Only .rodata bytes change (file 0x5196f-0x7e6d9); size unchanged.",
-   "build": "fw/.venv-reskin/bin/python -I tools/reskin.py recolor <stock> libsetupviews.so.1 --accent ffa000 --skip 0x58b77,0x68822,0x63d42",
-   "patched_md5": "75e1f08b3726cadd5b0c129a042b9217",
-   "patched_md5_note": "built with Pillow 13.0.0; another Pillow/zlib may give different PNG bytes and md5 (the .md5 sidecar is written per build)"
+   "build": "python3 -I tools/reskin.py build <stock libsetupviews> - <outdir>  (or the USB patcher GUI)",
+   "patched_md5": "a8a4c10f6478307808ee1126e8cd1200",
+   "patched_md5_note": "pure-Python encoder (tools/patcher/core/reskin_engine.py) with zlib 1.2.12; another zlib build (e.g. zlib-ng in CPython for Windows) may give different PNG bytes, so the stick checks the per-build .md5 sidecar"
   },
   {
    "lib": "libcomwidgets.so.1 (stock /application/lib/libcomwidgets.so.1.0.0)",
    "stock_md5": "3672ff479db9e74d0a34172ec65268bd",
    "change": "styleDelegate::paint list highlight #41d4eb -> #ffa000: file 0x1fd32/0x1fd34/0x1fd36 bytes 41/d4/eb -> ff/a0/00 (movs r1/r2/r3 immediates)",
-   "build": "python3 -I tools/reskin.py movs-rgb <stock> libcomwidgets.so.1 0x1fd32=ffa000",
+   "build": "python3 -I tools/reskin.py build - <stock libcomwidgets> <outdir>  (or the USB patcher GUI)",
    "patched_md5": "82da33e0f9179d72b1cf6d638447c68b"
   }
  ],
- "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes both)",
+ "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes both). Also offered by the USB patcher GUI v1.2.0 (Amber Theme cards).",
  "evidence": "parsed + assembly offline; tested against a fake unit root on the host; NOT run on the unit",
  "risk": "libcomwidgets is linked by Launcher; if the UI does not start, set mode=uninstall and plug in"
 }

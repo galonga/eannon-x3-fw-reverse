@@ -67,20 +67,20 @@ Launcher mapped), look at the reverse view: lines should sit 40 px higher. Rever
 `reskin/reskin.sh` installs recoloured UI libraries as `/media/flash/nvm/libsetupviews.so.1` and
 `/media/flash/nvm/libcomwidgets.so.1` (own `mode`/`log.txt`). Background: `docs/discoveries/ui-resources.md`,
 descriptor `patches/reskin-amber.json`. Only payload files present on the stick are installed, so test in stages.
+The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and writes these too, with the same engine.
 
-| Library | Stock md5 | Payload md5 (Pillow 13.0.0) |
+| Library | Stock md5 | Payload md5 (zlib 1.2.12) |
 | --- | --- | --- |
-| `libsetupviews.so.1` | `89aaa1ea3fb53adf6172592a89f29588` | `75e1f08b3726cadd5b0c129a042b9217` |
+| `libsetupviews.so.1` | `89aaa1ea3fb53adf6172592a89f29588` | `a8a4c10f6478307808ee1126e8cd1200` |
 | `libcomwidgets.so.1` | `3672ff479db9e74d0a34172ec65268bd` | `82da33e0f9179d72b1cf6d638447c68b` |
 
-Build (host):
-```
-python3 -m venv fw/.venv-reskin && fw/.venv-reskin/bin/pip install pillow
-fw/.venv-reskin/bin/python -I tools/reskin.py recolor fw/fs/spapp/lib/libsetupviews.so.1.0.0 out/libsetupviews.so.1 \
-    --accent ffa000 --skip 0x58b77,0x68822,0x63d42 --report out/libsetupviews.json --dump out/dump
-python3 -I tools/reskin.py movs-rgb fw/fs/spapp/lib/libcomwidgets.so.1.0.0 out/libcomwidgets.so.1 0x1fd32=ffa000
-for f in out/*.so.1; do md5 -q "$f" > "$f.md5"; done      # md5sum on Linux
-```
+The `libsetupviews` md5 depends on the zlib build (CPython on Windows may ship zlib-ng): the stick checks the `.md5`
+sidecar written with each build, and an image that would not fit its slot stays stock. `libcomwidgets` is the same everywhere.
+
+Build (host, pure Python, no extra packages): `python3 -I tools/reskin.py build <stock libsetupviews.so.1.0.0>
+<stock libcomwidgets.so.1.0.0> <outdir>` (pass `-` to leave a stage out). It checks the stock md5s and writes each
+`<soname>`, `<soname>.md5` and `BUILD.txt`; copy them to `<stick>/reskin/payload/`. For review, `tools/reskin.py recolor
+<lib> <out> --skip 0x58b77,0x68822,0x63d42 --dump <dir>` also writes before/after PNGs.
 Stages (each: `mode`=`install`, plug in, wait for `install: OK`, car off/on, plug in again; the log shows which copy
 Launcher maps):
 1. `payload/` holds only `libsetupviews.so.1` + `.md5`. Affects Settings (and `libmediaviews`). Look at Settings.

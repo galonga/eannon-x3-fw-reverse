@@ -568,3 +568,51 @@ def load_stock_libinfomodule(
         matches_x3_20250718=(digest == STOCK_LIBINFOMODULE_MD5),
         firmware=fw,
     )
+
+
+def load_spapp_files(
+    path: str | os.PathLike[str],
+    targets: list[str],
+    progress: Optional[Callable[[str], None]] = None,
+) -> dict[str, bytes]:
+    """Read several files from the spapp partition of a .zip, ISPBOOOT.BIN, or spapp.bin.
+
+    Returns `{target: bytes}` for the targets found (missing ones are left out). A standalone
+    `.so` input has no partition to read, so it returns `{}`. Nothing is executed or verified
+    here; callers check MD5s.
+    """
+    p = Path(path)
+    if not p.is_file():
+        raise FirmwareError(f"File does not exist: {p}")
+    with p.open("rb") as fh:
+        head = fh.read(4)
+
+    def read_all(read_one: Callable[[str], bytes]) -> dict[str, bytes]:
+        out: dict[str, bytes] = {}
+        for t in targets:
+            try:
+                out[t] = read_one(t)
+            except FirmwareError:
+                pass
+        return out
+
+    if head == SQUASHFS_MAGIC:
+        with p.open("rb") as f:
+            reader = SquashFSReader(f, base_offset=0)
+            return read_all(reader.read_file)
+    if head == ISPBOOOT_MAGIC:
+        with p.open("rb") as f:
+            return read_all(lambda t: _extract_from_ispbooot_stream(f, t, progress))
+    if head[:2] == b"PK":
+        with zipfile.ZipFile(p, "r") as zf:
+            member = next(
+                (i for i in zf.infolist() if not i.is_dir() and Path(i.filename).name.upper() == "ISPBOOOT.BIN"),
+                None,
+            )
+            if member is None:
+                return {}
+            if progress:
+                progress("Decompressing ISPBOOOT.BIN from ZIP for UI libraries...")
+            raw = io.BytesIO(zf.read(member))
+        return read_all(lambda t: _extract_from_ispbooot_stream(raw, t, progress))
+    return {}

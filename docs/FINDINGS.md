@@ -1009,6 +1009,8 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   stock md5 `3672ff479db9e74d0a34172ec65268bd`), `#40a1bf` (libcomviews tips bar / device select) and `#81eefc`
   (libcomviews loading / power-on). Everything else blue is in the images. *decompiler + assembly*
 - Toolchain: Ghidra 12.2 needs Java 25+ (`application.java.min=25`); the export script is now `tools/ghidra/DecompileExport.java`.
-- **Stage 1 reskin built (not installed):** `libsetupviews.so.1` `75e1f08b…` (39 PNGs recoloured in place, all inside `.rodata`
+- **Stage 1 reskin built (not installed):** `libsetupviews.so.1` `a8a4c10f…` (pure-Python encoder, zlib 1.2.12; 39 PNGs recoloured in place, all inside `.rodata`
   file 0x5196f-0x7e6d9, same entry offsets, same size) and `libcomwidgets.so.1` `82da33e0…` (3 bytes). Installer tested against a
   fake unit root on the host only. *parsed*
+  The pure-Python decoder matches Pillow on all 97 stock PNGs; lossless outputs are pixel-exact to the intended recolour and the
+  6 palette ones are within 14 levels per channel (mean < 1). The USB patcher (v1.2.0) builds the same payloads. *parsed*

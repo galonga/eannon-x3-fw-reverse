@@ -5,6 +5,7 @@ All heavy I/O runs on worker threads; UI updates are marshalled via `after(0, ..
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -18,7 +19,8 @@ import customtkinter as ctk
 from .. import __version__
 from ..core.firmware import supported_firmware_summary
 from ..core.patch_engine import PatchSelection
-from ..core.squashfs import FirmwareError, StockLibraryResult, load_stock_libinfomodule
+from ..core.reskin_engine import SPAPP_PATHS as RESKIN_SPAPP_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5
+from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files, load_stock_libinfomodule
 from ..core.stick_inspector import StickStatus, export_safe_diagnostics_zip, inspect_usb_stick
 from ..core.usb_drives import DriveInfo, inspect_target_folder, list_usb_drives
 from ..core.usb_writer import (
@@ -71,6 +73,7 @@ class X3PatcherApp(ctk.CTk):
         self._drives: list[DriveInfo] = []
         self._selected_drive: Optional[DriveInfo] = None
         self._stock_result: Optional[StockLibraryResult] = None
+        self._reskin_stock: dict[str, bytes] = {}  # soname -> verified stock X3_20250718 UI library
         self._stick_status: Optional[StickStatus] = None
         self._last_write: Optional[WriteResult] = None
         self._busy = False
@@ -81,10 +84,13 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_daynight = ctk.BooleanVar(value=True)
         self.var_patch_strings = ctk.BooleanVar(value=True)
         self.var_patch_wifi40 = ctk.BooleanVar(value=False)
+        self.var_patch_reskin_settings = ctk.BooleanVar(value=False)
+        self.var_patch_reskin_highlight = ctk.BooleanVar(value=False)
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
         self.var_undo_lib = ctk.BooleanVar(value=True)
         self.var_undo_wifi40 = ctk.BooleanVar(value=True)
+        self.var_undo_reskin = ctk.BooleanVar(value=True)
 
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
@@ -388,6 +394,7 @@ class X3PatcherApp(ctk.CTk):
             desc: str,
             var: ctk.BooleanVar,
             cmd: Optional[Callable[[], None]] = None,
+            warn: bool = False,
         ) -> None:
             card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
             card.grid(row=row, column=0, sticky="ew", pady=(0, 10))
@@ -400,8 +407,8 @@ class X3PatcherApp(ctk.CTk):
                 hdr,
                 text=f"  {badge}  ",
                 font=ctk.CTkFont(size=11, weight="bold"),
-                fg_color=SUCCESS_BG,
-                text_color=SUCCESS_FG,
+                fg_color=WARN_BG if warn else SUCCESS_BG,
+                text_color=WARN_FG if warn else SUCCESS_FG,
                 corner_radius=6,
             ).pack(side="left", padx=(10, 0))
 
@@ -450,10 +457,29 @@ class X3PatcherApp(ctk.CTk):
             "Includes an automatic safety self-undo if hostapd fails to start on the next cold boot.",
             self.var_patch_wifi40,
         )
+        add_patch_card(
+            6,
+            "Amber Theme: Settings Screens",
+            "Experimental • Untested on a unit • X3_20250718 only",
+            "Recolours the blue accents in the Settings screens to warm amber, and the steel-blue panels to neutral "
+            "graphite (toggles, selected rows, icons). Only images change; the colour-picker swatches stay true. "
+            "Installed as a /media/flash/nvm/libsetupviews.so.1 override. Try this on its own first.",
+            self.var_patch_reskin_settings,
+            warn=True,
+        )
+        add_patch_card(
+            7,
+            "Amber Theme: List Highlight Colour",
+            "Experimental • Untested • Launcher library",
+            "Changes the cyan highlight of selected list rows to amber (3 bytes in libcomwidgets.so.1). The Launcher "
+            "itself loads this library, so only add it after the Settings theme worked, and keep an Uninstall stick handy.",
+            self.var_patch_reskin_highlight,
+            warn=True,
+        )
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=6, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=8, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -478,7 +504,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=7, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=9, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -590,7 +616,7 @@ class X3PatcherApp(ctk.CTk):
 
         ctk.CTkLabel(
             insp_card,
-            text="Recent Car Log Output (x3patch / wifi40 / diag):",
+            text="Recent Car Log Output (x3patch / wifi40 / reskin / diag):",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=MUTED_FG,
         ).grid(row=3, column=0, padx=16, pady=(4, 4), sticky="w")
@@ -640,10 +666,18 @@ class X3PatcherApp(ctk.CTk):
             "Removes the ht_capab line from /media/flash/nvm/softap.conf to return to stock 20 MHz.",
             variable=self.var_undo_wifi40,
             font=ctk.CTkFont(size=13),
-        ).grid(row=2, column=0, padx=16, pady=(4, 14), sticky="w")
+        ).grid(row=2, column=0, padx=16, pady=(4, 12), sticky="w")
+
+        ctk.CTkCheckBox(
+            card,
+            text="Remove Amber Theme (reskin)\n"
+            "Deletes libsetupviews.so.1 / libcomwidgets.so.1 from /media/flash/nvm to return to the stock blue UI.",
+            variable=self.var_undo_reskin,
+            font=ctk.CTkFont(size=13),
+        ).grid(row=3, column=0, padx=16, pady=(4, 14), sticky="w")
 
         info = ctk.CTkFrame(card, fg_color=SUCCESS_BG, corner_radius=8)
-        info.grid(row=3, column=0, padx=16, pady=(0, 14), sticky="ew")
+        info.grid(row=4, column=0, padx=16, pady=(0, 14), sticky="ew")
         ctk.CTkLabel(
             info,
             text="Emergency recovery note: The USB autorun hook runs from Linux mdev independently of the Launcher UI. "
@@ -663,7 +697,7 @@ class X3PatcherApp(ctk.CTk):
             fg_color=("#b91c1c", "#dc2626"),
             hover_color=("#991b1b", "#b91c1b"),
             command=self._prepare_uninstall_stick,
-        ).grid(row=4, column=0, padx=16, pady=(0, 16), sticky="e")
+        ).grid(row=5, column=0, padx=16, pady=(0, 16), sticky="e")
 
         return page
 
@@ -789,13 +823,27 @@ class X3PatcherApp(ctk.CTk):
         if not path:
             return
 
-        def work() -> StockLibraryResult:
-            return load_stock_libinfomodule(
-                path,
-                progress=lambda msg: self.after(0, lambda m=msg: self._status_label.configure(text=m)),
-            )
+        def work() -> tuple[StockLibraryResult, dict[str, bytes]]:
+            prog = lambda msg: self.after(0, lambda m=msg: self._status_label.configure(text=m))  # noqa: E731
+            res = load_stock_libinfomodule(path, progress=prog)
+            ui_libs: dict[str, bytes] = {}
+            try:
+                found = load_spapp_files(path, list(RESKIN_SPAPP_PATHS.values()), progress=prog)
+            except FirmwareError:
+                found = {}
+            for name, rel in RESKIN_SPAPP_PATHS.items():
+                data = found.get(rel)
+                if data is not None and hashlib.md5(data).hexdigest() == RESKIN_STOCK_MD5[name]:
+                    ui_libs[name] = data
+            return res, ui_libs
 
-        self._run_bg("Inspecting firmware file...", work, self._on_firmware_loaded)
+        def done(pair: object) -> None:
+            res, ui_libs = pair  # type: ignore[misc]
+            if ui_libs:
+                self._reskin_stock.update(ui_libs)
+            self._on_firmware_loaded(res)
+
+        self._run_bg("Inspecting firmware file...", work, done)
 
     def _on_firmware_loaded(self, res: object) -> None:
         assert isinstance(res, StockLibraryResult)
@@ -808,7 +856,8 @@ class X3PatcherApp(ctk.CTk):
                 fg_color=SUCCESS_BG,
                 text_color=SUCCESS_FG,
             )
-            self._status_label.configure(text=f"Stock {fw.name} libinfomodule.so verified and loaded!")
+            extra = f" Amber theme UI libraries: {len(self._reskin_stock)} of 2 verified." if self._reskin_stock else ""
+            self._status_label.configure(text=f"Stock {fw.name} libinfomodule.so verified and loaded!{extra}")
         else:
             self._stock_result = None
             self._fw_status_label.configure(
@@ -863,8 +912,10 @@ class X3PatcherApp(ctk.CTk):
             ui_strings=self.var_patch_strings.get(),
             wifi40=self.var_patch_wifi40.get(),
             diag_extras=self.var_diag_extras.get(),
+            reskin_settings=self.var_patch_reskin_settings.get(),
+            reskin_highlight=self.var_patch_reskin_highlight.get(),
         )
-        if not sel.needs_libinfomodule and not sel.wifi40:
+        if not sel.needs_libinfomodule and not sel.wifi40 and not sel.needs_reskin:
             # Diagnostics-only stick!
             def work_diag() -> WriteResult:
                 return prepare_read_from_car_stick(
@@ -887,7 +938,22 @@ class X3PatcherApp(ctk.CTk):
             self._show_page("setup")
             return
 
+        if sel.needs_reskin:
+            need = [n for n, on in (("libsetupviews.so.1", sel.reskin_settings), ("libcomwidgets.so.1", sel.reskin_highlight)) if on]
+            missing = [n for n in need if n not in self._reskin_stock]
+            if missing:
+                messagebox.showwarning(
+                    "Stock UI Libraries Needed",
+                    "The amber theme needs these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
+                    "Go to Step 1 and either:\n"
+                    "  • Choose your firmware ZIP / ISPBOOOT.BIN (a single .so file is not enough), OR\n"
+                    "  • Plug a Read-Only Car Stick into the car once, then inspect it here (it copies them to reskin/stock/).",
+                )
+                self._show_page("setup")
+                return
+
         stock_bytes = self._stock_result.data if self._stock_result else None
+        reskin_stock = dict(self._reskin_stock)
 
         def work() -> WriteResult:
             return prepare_install_stick(
@@ -895,6 +961,7 @@ class X3PatcherApp(ctk.CTk):
                 sel,
                 stock_bytes=stock_bytes,
                 progress=lambda msg: self.after(0, lambda m=msg: self._status_label.configure(text=m)),
+                reskin_stock=reskin_stock,
             )
 
         self._run_bg("Building patches & writing USB stick...", work, self._on_write_complete)
@@ -905,7 +972,8 @@ class X3PatcherApp(ctk.CTk):
             return
         u_lib = self.var_undo_lib.get()
         u_wifi = self.var_undo_wifi40.get()
-        if not u_lib and not u_wifi:
+        u_reskin = self.var_undo_reskin.get()
+        if not u_lib and not u_wifi and not u_reskin:
             messagebox.showwarning("Nothing Selected", "Select at least one item to uninstall / undo.")
             return
 
@@ -915,6 +983,7 @@ class X3PatcherApp(ctk.CTk):
                 uninstall_lib=u_lib,
                 undo_wifi40=u_wifi,
                 progress=lambda msg: self.after(0, lambda m=msg: self._status_label.configure(text=m)),
+                undo_reskin=u_reskin,
             )
 
         self._run_bg("Writing uninstall / recovery USB stick...", work, self._on_write_complete)
@@ -932,6 +1001,9 @@ class X3PatcherApp(ctk.CTk):
         body.extend(f"  • {s}" for s in res.summary_lines)
         if res.payload:
             body.append(f"  • Verified payload MD5: {res.payload.md5}")
+        if res.reskin:
+            for name, md5 in res.reskin.md5s.items():
+                body.append(f"  • Verified {name} MD5: {md5}")
         body.append("")
         body.append("Steps to follow in your car:")
         for i, step in enumerate(res.car_steps, 1):
@@ -960,6 +1032,11 @@ class X3PatcherApp(ctk.CTk):
                     auto_stock = load_stock_libinfomodule(st.stock_lib_path)
                 except FirmwareError:
                     auto_stock = None
+            for name, p in st.reskin_stock_paths.items():
+                if name not in self._reskin_stock:
+                    data = Path(p).read_bytes()
+                    if hashlib.md5(data).hexdigest() == RESKIN_STOCK_MD5[name]:
+                        self._reskin_stock[name] = data
             return st, auto_stock
 
         self._run_bg(
@@ -1004,6 +1081,8 @@ class X3PatcherApp(ctk.CTk):
             log_sections.append("=== x3patch/log.txt (tail) ===\n" + st.x3patch_log_tail)
         if st.wifi40_log_tail:
             log_sections.append("=== wifi40/log.txt (tail) ===\n" + st.wifi40_log_tail)
+        if st.reskin_log_tail:
+            log_sections.append("=== reskin/log.txt (tail) ===\n" + st.reskin_log_tail)
         if st.diag_runs_tail:
             log_sections.append("=== diag/runs.txt (tail) ===\n" + st.diag_runs_tail)
         self._set_textbox(
