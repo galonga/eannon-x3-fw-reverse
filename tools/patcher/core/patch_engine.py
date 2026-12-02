@@ -45,7 +45,7 @@ class PatchSelection:
     diag_extras: bool = False      # Optional extras.flag for deeper hardware/UART diagnostics
     reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
     reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
-    reskin_home: bool = False      # Amber home Settings tile (libcomviews resource shadow, experimental)
+    reskin_home: bool = False      # Amber home icons (libcomviews resource shadow, experimental)
     daynight_sun: bool = False     # Day/Night by sunrise/sunset instead of headlights (requires Patch B)
     sun: Optional["SunConfig"] = None
 

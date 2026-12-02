@@ -8,7 +8,7 @@ for the same zlib build. Never modifies its input.
            [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>]
       Stages md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
       Pass '-' for a library to skip its stage. --comviews/--homelauncher add the home icon
-      stage (amber Settings tile shadowed through libcomviews; libhomelauncher is only read).
+      stage (22 white home tiles shadowed in amber through libcomviews; libhomelauncher is only read).
 
   recolor  <in.so> <out.so> [--accent RRGGBB] [--skip OFF,OFF..] [--report r.json] [--dump DIR]
       Any library: recolour every embedded PNG with blue/cyan pixels in place (bright -> accent

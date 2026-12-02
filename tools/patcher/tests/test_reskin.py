@@ -284,21 +284,34 @@ class TestReskinRealFirmware(unittest.TestCase):
         assert _ISP is not None
         found = load_spapp_files(_ISP, list(E.ALL_STOCK_PATHS.values()))
         stock = {n: found[p] for n, p in E.ALL_STOCK_PATHS.items()}
+        old, home = stock[E.COMVIEWS], stock[E.HOMELAUNCHER]
+        # the v1.3.0 single-tile test still builds byte-identical (it is installed on the unit)
+        test, _ = E.shadow_home_icons(old, home, E.HOME_TEST_ICONS)
+        self.assertEqual(hashlib.md5(test).hexdigest(), "1d6fe68eb4832a2e0605db511106f7d1")
+
         built = E.build_reskin(stock, settings=False, home=True)
         self.assertEqual(set(built.files), {E.COMVIEWS})
-        new, old = built.files[E.COMVIEWS], stock[E.COMVIEWS]
+        new = built.files[E.COMVIEWS]
         self.assertEqual(len(new), len(old))
-        # outside springframe's tables only the add immediates of its init/cleanup functions change
-        outside = [i for i in range(len(old)) if old[i] != new[i] and not (E.SPRINGFRAME_TREE <= i < 0xA688F)]
-        self.assertEqual(outside, [0x2E20E, 0x2E212, 0x2E22A, 0x2E22E])
-        n_rel, d_rel = E._springframe_tables(new)
-        got = rcc.files(rcc.parse(new, E.SPRINGFRAME_TREE, E.SPRINGFRAME_TREE + n_rel, E.SPRINGFRAME_TREE + d_rel).top)
-        self.assertEqual(len(got), 47)  # 45 stock + 2 icons
-        for icon in E.HOME_TEST_ICONS:
-            self.assertTrue(E.png_well_formed(got[E.HOME_ICON_DIR + icon].data))
-        # the other libcomviews roots are untouched
-        self.assertEqual(new[:E.SPRINGFRAME_TREE].replace(new[0x2E20C:0x2E230], b"", 1),
-                         old[:E.SPRINGFRAME_TREE].replace(old[0x2E20C:0x2E230], b"", 1))
+        # the three roots are one contiguous block 0x330b8..0xa688f; outside it only the add immediates change
+        sites = {a + k for _n, _t, adds in E.COMVIEWS_ROOTS for pair in adds for a in pair for k in range(4)}
+        outside = [i for i in range(len(old)) if old[i] != new[i] and not (0x330B8 <= i < 0xA688F)]
+        self.assertTrue(outside and set(outside) <= sites)
+
+        def all_files(lib: bytes) -> dict:
+            out: dict = {}
+            for _n, tree, adds in E.COMVIEWS_ROOTS:
+                out.update(rcc.files(E._parse_root(lib, tree, adds).top))
+            return out
+        before, after = all_files(old), all_files(new)
+        self.assertEqual(len(after), len(before) + len(E.HOME_ICONS))
+        for icon in E.HOME_ICONS:
+            self.assertTrue(E.png_well_formed(after[E.HOME_ICON_DIR + icon].data))
+        # the loading animation (APNG) keeps its bytes; everything else keeps its pixels
+        apng = ":/image/dialog_loading_animation.apng"
+        self.assertEqual(after[apng].data, before[apng].data)
+        for name in ("androidauto", "carplay", "dab"):
+            self.assertNotIn(f"{E.HOME_ICON_DIR}home_btn_{name}_n.png", after)
 
 
 class TestRcc(unittest.TestCase):

@@ -1041,6 +1041,15 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   hold for this case (e.g. home loads before libcomviews registers, or pixmaps are cached). *inferred*
 - **Result:** installed 2026-12-02 18:38 (unit clock), cold boot 18:40: Launcher pid 711 maps `libcomviews.so.1` from `/media/flash/nvm` (`1d6fe68e…`) while `libhomelauncher.so` stays the stock file; owner reports the home Settings gear is amber. So the first-registered resource wins over the plugin's own copy. *runtime (reskin/log.txt) + owner*
 
+### 19.3 All white home tiles through all three libcomviews roots (2026-12-02, built, not on the unit)
+- `libcomviews` registers three roots, all from static init: dialogimages (tree file 0x330b8, adds at 0x2e184/0x2e188,
+  cleanup 0x2e1a0/0x2e1a4), tipswidget (0x517b5; 0x2e1c8/0x2e1cc, 0x2e1e4/0x2e1e8), springframe (0x56d46; 19.2). Their
+  tables are back to back up to 0xa688f; no dynamic relocation and no stored pointer outside points into them. *assembly + parsed*
+- 22 amber icons (all white tiles, `_n` and `_d`) spread 15/5/2 over springframe/dialogimages/tipswidget; 65 plain PNGs
+  re-encoded losslessly for room, the APNG untouched. Built `ce5f076813eefc66c3822cd6a1123513`; outside the tables only
+  the 12 add immediates differ; `tools/rcc_tree.py` dumps all three roots. *parsed (tests)*
+- Expected on the unit: all white home symbols amber. Relies on the same first-registration rule as 19.2 (confirmed). *inferred*
+
 ## 20. Day/night by sunrise & sunset (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/day-night-sun.md`)
 - **No location source on the unit.** `init.rc` defines `gpsserver`/`gpsmain`/`locserver` and a `gps_start` trigger
   (`insmod /usr/local/drivers/gps.ko`), but nothing fires it and none of those binaries or `gps.ko` are in the image.

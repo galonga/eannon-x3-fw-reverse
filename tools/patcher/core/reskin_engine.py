@@ -19,6 +19,7 @@ image is left as stock. Output bytes depend only on this code and the zlib build
 from __future__ import annotations
 
 import colorsys
+import copy
 import hashlib
 import re
 import struct
@@ -59,7 +60,10 @@ HOME_TABLES = (0x184CA, 0x187A2, 0x1900A)
 SPRINGFRAME_TREE = 0x56D46
 SPRINGFRAME_ADDS = ((0x2E20C, 0x2E210), (0x2E228, 0x2E22C))   # (names add, data add) per function
 HOME_ICON_DIR = ":/images/"
-HOME_TEST_ICONS = ("home_btn_setup_n.png", "home_btn_setup_d.png")   # the Settings tile
+HOME_TEST_ICONS = ("home_btn_setup_n.png", "home_btn_setup_d.png")   # the Settings tile (v1.3.0 test)
+# every white glyph tile; Android Auto / CarPlay keep their brand colours, DAB is a coloured picture
+HOME_ICONS = tuple(f"home_btn_{t}_{s}.png" for t in ("airplay", "autolink", "auxin", "bt", "btphone", "camera",
+                                                    "menu", "radio", "sd", "setup", "usb") for s in ("n", "d"))
 
 BLUE_HUE = (165 / 360, 265 / 360)   # cyan .. blue-violet
 MIN_SAT = 0.15
@@ -403,87 +407,157 @@ def _same_pixels(a: bytes, b: bytes) -> bool:
     return da is not None and db is not None and da[:3] == db[:3] and da[3] == db[3]
 
 
-def _springframe_tables(lib: bytes) -> tuple[int, int]:
-    """(names rel, data rel) from the init/cleanup add instructions; both functions must agree."""
+# libcomviews' three rcc roots: (name, tree file offset, ((init names add, init data add),
+# (cleanup names add, cleanup data add))). Each root's tables (tree, names, data) are one
+# contiguous block that only its own init/cleanup functions address (FINDINGS 19.2/19.3).
+COMVIEWS_ROOTS = (
+    ("springframe", SPRINGFRAME_TREE, SPRINGFRAME_ADDS),
+    ("dialogimages", 0x330B8, ((0x2E184, 0x2E188), (0x2E1A0, 0x2E1A4))),
+    ("tipswidget", 0x517B5, ((0x2E1C8, 0x2E1CC), (0x2E1E4, 0x2E1E8))),
+)
+# PNG chunks a lossless re-encode may drop or rebuild; anything else (acTL = APNG, PLTE, ...) keeps its bytes
+_REENCODE_CHUNKS = {b"IHDR", b"IDAT", b"IEND", b"pHYs", b"tEXt", b"iTXt", b"zTXt", b"tIME", b"sRGB", b"gAMA",
+                    b"cHRM", b"iCCP"}
+
+
+def _root_tables(lib: bytes, adds) -> tuple[int, int]:
+    """(names rel, data rel) from a root's init/cleanup add instructions; both must agree."""
     seen = set()
-    for names_at, data_at in SPRINGFRAME_ADDS:
+    for names_at, data_at in adds:
         n = rcc.decode_add_imm(lib[names_at : names_at + 4])
         d = rcc.decode_add_imm(lib[data_at : data_at + 4])
         if n[:2] != (2, 1) or d[:2] != (3, 1):
             raise ReskinError(f"unexpected registers at {names_at:#x}")
         seen.add((n[2], d[2]))
     if len(seen) != 1:
-        raise ReskinError("springframe init and cleanup disagree on the table addresses")
+        raise ReskinError("resource init and cleanup disagree on the table addresses")
     return seen.pop()
 
 
-def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ...] = HOME_TEST_ICONS,
-                      accent: str = DEFAULT_ACCENT) -> tuple[bytes, dict]:
-    """Add amber copies of the given home icons to libcomviews' springframe root, in place.
+def _springframe_tables(lib: bytes) -> tuple[int, int]:
+    return _root_tables(lib, SPRINGFRAME_ADDS)
 
-    Room comes from re-encoding springframe's own PNGs losslessly (largest saving first, only as
-    many as needed, each checked pixel-identical). Returns (new library, report)."""
-    home = rcc.files(rcc.parse(homelauncher, *HOME_TABLES).top)
-    names_rel, data_rel = _springframe_tables(comviews)
-    root = rcc.parse(comviews, SPRINGFRAME_TREE, SPRINGFRAME_TREE + names_rel, SPRINGFRAME_TREE + data_rel)
-    stock_files = rcc.files(root.top)
-    for icon in icons:
-        path = HOME_ICON_DIR + icon
-        if path not in home:
-            raise ReskinError(f"{path} is not in libhomelauncher")
-        if path in stock_files:
-            raise ReskinError(f"{path} already exists in libcomviews")
-        rcc.put(root.top, path, rcc.RccFile(amber_glyph(home[path].data, accent)))
 
-    room = root.region_end - root.tree_off
-    candidates = []
+def _parse_root(lib: bytes, tree: int, adds) -> rcc.RccRoot:
+    n_rel, d_rel = _root_tables(lib, adds)
+    return rcc.parse(lib, tree, tree + n_rel, tree + d_rel)
+
+
+def _lossless_candidates(stock_files: dict) -> list:
+    """[(saving, path, file, new bytes)] for plain PNGs that re-encode smaller, largest saving first."""
+    out = []
     for path, f in stock_files.items():
-        dec = png_decode(f.data) if f.flags == 0 else None
+        if f.flags != 0 or f.data[:8] != PNG_SIG or any(t not in _REENCODE_CHUNKS for t, _ in _chunks(f.data)):
+            continue
+        dec = png_decode(f.data)
         if dec is None:
             continue
         w, h, ch, rows = dec
         new = _encode(w, h, 6 if ch == 4 else 2, [bytes(r) for r in rows], ch)
         if len(new) < len(f.data):
-            candidates.append((len(f.data) - len(new), path, f, new))
-    candidates.sort(key=lambda c: (-c[0], c[1]))
-    reencoded = []
-    while True:
-        tree, names, data = rcc.serialise(root.top)
-        n_rel = rcc.next_encodable(len(tree))
-        d_rel = rcc.next_encodable(n_rel + len(names))
-        if d_rel + len(data) <= room:
-            break
-        if not candidates:
-            raise ReskinError(f"home icons need {d_rel + len(data) - room} more bytes than libcomviews can free")
-        _saving, path, f, new = candidates.pop(0)
-        if not _same_pixels(f.data, new):
-            raise ReskinError(f"lossless re-encode of {path} changed pixels")
-        f.data = new
-        reencoded.append(path)
+            out.append((len(f.data) - len(new), path, f, new))
+    out.sort(key=lambda c: (-c[0], c[1]))
+    return out
+
+
+def _layout(top: rcc.RccDir) -> tuple[bytes, int, int]:
+    tree, names, data = rcc.serialise(top)
+    n_rel = rcc.next_encodable(len(tree))
+    d_rel = rcc.next_encodable(n_rel + len(names))
+    block = tree + bytes(n_rel - len(tree)) + names + bytes(d_rel - n_rel - len(names)) + data
+    return block, n_rel, d_rel
+
+
+def _fits_fully_reencoded(root: rcc.RccRoot, cands: list, add: dict) -> bool:
+    """Would the root hold `add` (path -> bytes) if every candidate were re-encoded?"""
+    top = copy.deepcopy(root.top)
+    files = rcc.files(top)
+    for _s, path, _f, new in cands:
+        files[path].data = new
+    for path, data in add.items():
+        rcc.put(top, path, rcc.RccFile(data))
+    return len(_layout(top)[0]) <= root.region_end - root.tree_off
+
+
+def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ...] = HOME_TEST_ICONS,
+                      accent: str = DEFAULT_ACCENT) -> tuple[bytes, dict]:
+    """Add amber copies of the given home icons to libcomviews' resource roots, in place.
+
+    Icons go to springframe first, then dialogimages, then tipswidget (Qt looks a path up in every
+    registered root, so any root of a library that registers before the home plugin will do).
+    Room in a root comes from re-encoding its own plain PNGs losslessly (largest saving first, only
+    as many as needed, each checked pixel-identical). Returns (new library, report)."""
+    home = rcc.files(rcc.parse(homelauncher, *HOME_TABLES).top)
+    roots = [(name, tree, adds, _parse_root(comviews, tree, adds)) for name, tree, adds in COMVIEWS_ROOTS]
+    spans = sorted((r.tree_off, r.region_end) for *_x, r in roots)
+    if any(a_end > b_start for (_a, a_end), (b_start, _b) in zip(spans, spans[1:])):
+        raise ReskinError("libcomviews resource regions overlap")
+    existing = set().union(*(rcc.files(r.top) for *_x, r in roots))
+    amber = {}
+    for icon in icons:
+        path = HOME_ICON_DIR + icon
+        if path not in home:
+            raise ReskinError(f"{path} is not in libhomelauncher")
+        if path in existing:
+            raise ReskinError(f"{path} already exists in libcomviews")
+        amber[path] = amber_glyph(home[path].data, accent)
+
+    # assign icons to roots in order, each to the first root that can still take it
+    cands = {name: _lossless_candidates(rcc.files(r.top)) for name, _t, _a, r in roots}
+    assigned: dict[str, dict] = {name: {} for name, *_x in roots}
+    for path, data in amber.items():
+        for name, _t, _a, r in roots:
+            if _fits_fully_reencoded(r, cands[name], {**assigned[name], path: data}):
+                assigned[name][path] = data
+                break
+        else:
+            raise ReskinError(f"no room left in libcomviews for {path}")
 
     out = bytearray(comviews)
-    block = tree + bytes(n_rel - len(tree)) + names + bytes(d_rel - n_rel - len(names)) + data
-    out[root.tree_off : root.region_end] = block + bytes(room - len(block))
-    for names_at, data_at in SPRINGFRAME_ADDS:
-        out[names_at : names_at + 4] = rcc.encode_add_imm(2, 1, n_rel)
-        out[data_at : data_at + 4] = rcc.encode_add_imm(3, 1, d_rel)
+    report = {"icons": list(icons), "reencoded": 0, "roots": {}}
+    for name, tree_off, adds, root in roots:
+        if not assigned[name]:
+            continue
+        stock_files = rcc.files(root.top)
+        for path, data in assigned[name].items():
+            rcc.put(root.top, path, rcc.RccFile(data))
+        room = root.region_end - root.tree_off
+        pending = list(cands[name])
+        reencoded = 0
+        while True:
+            block, n_rel, d_rel = _layout(root.top)
+            if len(block) <= room:
+                break
+            _saving, path, f, new = pending.pop(0)
+            if not _same_pixels(f.data, new):
+                raise ReskinError(f"lossless re-encode of {path} changed pixels")
+            f.data = new
+            reencoded += 1
+        out[tree_off : root.region_end] = block + bytes(room - len(block))
+        for names_at, data_at in adds:
+            out[names_at : names_at + 4] = rcc.encode_add_imm(2, 1, n_rel)
+            out[data_at : data_at + 4] = rcc.encode_add_imm(3, 1, d_rel)
+        report["reencoded"] += reencoded
+        report["roots"][name] = {"icons": len(assigned[name]), "reencoded": reencoded,
+                                 "free_bytes": room - len(block), "names_rel": n_rel, "data_rel": d_rel}
     if len(out) != len(comviews):
         raise ReskinError("library size changed")
 
-    # verify: every stock file is still there with the same pixels (or bytes), plus the icons
-    check = rcc.files(rcc.parse(bytes(out), SPRINGFRAME_TREE, SPRINGFRAME_TREE + n_rel, SPRINGFRAME_TREE + d_rel).top)
-    stock_again = rcc.files(rcc.parse(comviews, SPRINGFRAME_TREE, SPRINGFRAME_TREE + names_rel,
-                                      SPRINGFRAME_TREE + data_rel).top)
-    for path, f in stock_again.items():
-        g = check.get(path)
-        if g is None or (g.data != f.data and not _same_pixels(f.data, g.data)):
-            raise ReskinError(f"{path} changed after rebuild")
-    for icon in icons:
-        if not png_well_formed(check[HOME_ICON_DIR + icon].data):
-            raise ReskinError(f"{icon}: malformed after rebuild")
-    report = {"icons": list(icons), "reencoded": len(reencoded), "free_bytes": room - len(block),
-              "names_rel": n_rel, "data_rel": d_rel}
-    return bytes(out), report
+    # verify: every stock file of every root is still there with the same pixels (or bytes), plus the icons
+    result = bytes(out)
+    found: dict = {}
+    for name, tree_off, adds, _r in roots:
+        before = rcc.files(_parse_root(comviews, tree_off, adds).top)
+        after = rcc.files(_parse_root(result, tree_off, adds).top)
+        for path, f in before.items():
+            g = after.get(path)
+            if g is None or (g.data != f.data and not _same_pixels(f.data, g.data)):
+                raise ReskinError(f"{path} changed after rebuild")
+        found.update(after)
+    for path in amber:
+        if path not in found or not png_well_formed(found[path].data):
+            raise ReskinError(f"{path}: missing or malformed after rebuild")
+    return result, report
 
 
 # ------------------------------------------------------------------ build
@@ -539,7 +613,7 @@ def build_reskin(
             out.summary[name] = {"colour-constants": 1}
         else:
             accent_hue(accent)
-            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], HOME_TEST_ICONS, accent.lower())
+            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], HOME_ICONS, accent.lower())
             out.summary[name] = {"home-icons": len(rep["icons"]), "reencoded-lossless": rep["reencoded"]}
         out.files[name] = new
         out.md5s[name] = _md5(new)

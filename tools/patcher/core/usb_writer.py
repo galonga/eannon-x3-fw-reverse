@@ -277,7 +277,7 @@ def prepare_install_stick(
             )
         if selection.reskin_home:
             summary.append(
-                "Amber theme (experimental): home screen Settings tile in amber (libcomviews — loaded by the "
+                "Amber theme (experimental): home screen icons in amber (libcomviews — loaded by the "
                 "Launcher itself; keep an Uninstall stick handy)"
             )
     else:

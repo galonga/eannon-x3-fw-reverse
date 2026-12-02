@@ -527,11 +527,11 @@ class X3PatcherApp(ctk.CTk):
         )
         add_patch_card(
             9,
-            "Amber Theme: Home Screen Settings Tile (test)",
-            "Experimental • Untested • Launcher library",
-            "Test of the home screen route: the Settings tile's gear turns amber. The home screen can't be replaced "
-            "from nvm, so its icon is added to libcomviews.so.1, which the Launcher loads first. If this works, the "
-            "other tiles can follow. Keep an Uninstall stick handy.",
+            "Amber Theme: Home Screen Icons",
+            "Experimental • Settings tile works on one unit • Launcher library",
+            "The home screen tiles get amber symbols (Android Auto and CarPlay keep their own colours). The home "
+            "screen can't be replaced from nvm, so the icons are added to libcomviews.so.1, which the Launcher loads "
+            "first; the Settings tile has worked this way on a unit. Keep an Uninstall stick handy.",
             self.var_patch_reskin_home,
             warn=True,
         )

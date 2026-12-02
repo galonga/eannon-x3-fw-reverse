@@ -105,6 +105,18 @@ All geometry is immediate constants in code. *decompiler*
   the springframe root. 3 springframe PNGs re-encoded to make room (pixel-identical, also checked with Pillow); 76 of 79
   stock entries in the library keep their bytes; md5 `1d6fe68e…` with zlib 1.2.12. The rebuilt tree has the same shape
   and hash order as the stock trees `rcc` wrote (its names/data tables are in `.qrc` order, which nothing depends on). *parsed*
-- Patcher card "Amber Theme: Home Screen Settings Tile (test)"; `reskin.sh` installs it as a third library and saves
+- Patcher card "Amber Theme: Home Screen Settings Tile (test)" (v1.3.0, now "Home Screen Icons"); `reskin.sh` installs it as a third library and saves
   `libhomelauncher.so` (read only, source of the icons) to `reskin/stock/`.
 - **Result:** installed 2026-12-02 18:38 (unit clock), cold boot 18:40: Launcher pid 711 maps `libcomviews.so.1` from `/media/flash/nvm` (`1d6fe68e…`) while `libhomelauncher.so` stays the stock file; owner reports the home Settings gear is amber. So the first-registered resource wins over the plugin's own copy. *runtime (reskin/log.txt) + owner*
+
+## All home tiles (2026-12-02, built, not yet on the unit; FINDINGS 19.3)
+- 22 icons: the `_n`/`_d` pair of airplay, autolink, auxin, bt, btphone, camera, menu, radio, sd, setup, usb. Android
+  Auto and CarPlay keep their brand colours; `home_btn_dab_*` is a coloured picture (no white glyph), left alone.
+- They need ~45 KB; springframe alone can free 33.5 KB, so they are spread over all three `libcomviews` roots
+  (springframe 15, dialogimages 5, tipswidget 2). Qt looks a path up in every registered root, so the root does not
+  matter. The three roots' tables are one contiguous block (0x330b8 / 0x517b5 / 0x56d46 .. 0xa688f) that nothing
+  else points into (no relocation or stored pointer from outside). *parsed*
+- Only plain PNGs are re-encoded (65 of them, pixel-identical); `dialog_loading_animation.apng` keeps its bytes.
+- `libcomviews.so.1` `ce5f076813eefc66c3822cd6a1123513` (zlib 1.2.12). The v1.3.0 test still builds `1d6fe68e…`.
+- Not done yet: clock digits (white), wallpapers, DAB tile, radio/phone plugin images.
+

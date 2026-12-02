@@ -75,20 +75,21 @@ The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and wri
 | --- | --- | --- |
 | `libsetupviews.so.1` | `89aaa1ea3fb53adf6172592a89f29588` | `a8a4c10f6478307808ee1126e8cd1200` |
 | `libcomwidgets.so.1` | `3672ff479db9e74d0a34172ec65268bd` | `82da33e0f9179d72b1cf6d638447c68b` |
-| `libcomviews.so.1` (home test) | `7386051092f69dcdae9a59ac74ac56bb` | `1d6fe68eb4832a2e0605db511106f7d1` |
+| `libcomviews.so.1` (home icons, patcher v1.5.0+) | `7386051092f69dcdae9a59ac74ac56bb` | `ce5f076813eefc66c3822cd6a1123513` |
+| `libcomviews.so.1` (v1.3.0 Settings-tile test) | `7386051092f69dcdae9a59ac74ac56bb` | `1d6fe68eb4832a2e0605db511106f7d1` |
 
 The `libsetupviews` md5 depends on the zlib build (CPython on Windows may ship zlib-ng): the stick checks the `.md5`
 sidecar written with each build, and an image that would not fit its slot stays stock. `libcomwidgets` is the same everywhere.
 
 Build (host, pure Python, no extra packages): `python3 -I tools/reskin.py build <stock libsetupviews.so.1.0.0>
 <stock libcomwidgets.so.1.0.0> <outdir> [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>]`
-(pass `-` to leave a stage out; the two options add the home test). It checks the stock md5s and writes each
+(pass `-` to leave a stage out; the two options add the home icons). It checks the stock md5s and writes each
 `<soname>`, `<soname>.md5` and `BUILD.txt`; copy them to `<stick>/reskin/payload/`. For review, `tools/reskin.py recolor
 <lib> <out> --skip 0x58b77,0x68822,0x63d42 --dump <dir>` also writes before/after PNGs.
 Stages (each: `mode`=`install`, plug in, wait for `install: OK`, car off/on, plug in again; the log shows which copy
 Launcher maps):
 1. `payload/` holds only `libsetupviews.so.1` + `.md5`. Affects Settings (and `libmediaviews`). Look at Settings.
 2. Add `libcomwidgets.so.1` + `.md5`. Launcher itself links it, so check the UI comes up; list highlights turn amber.
-3. Add `libcomviews.so.1` + `.md5` (home test). Launcher links it too; the home Settings tile's gear should be amber.
+3. Add `libcomviews.so.1` + `.md5` (home icons). Launcher links it too; the white home tile symbols should be amber.
 Revert: `mode`=`uninstall`, plug in, reboot. Needs the `gemn_auto.sh` line `[ -f "$USB/reskin/reskin.sh" ] && sh "$USB/reskin/reskin.sh"`
 (already in `tools/usb-diag/gemn_auto.sh`). **Do not combine with another new nvm-override test**, so a problem can be pinned on one change.
