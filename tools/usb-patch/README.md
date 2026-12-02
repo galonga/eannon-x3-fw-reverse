@@ -62,3 +62,28 @@ copy of the stock library on the stick. Needs a `gemn_auto.sh` line: `[ -f "$USB
 Test: set "Reversing Guidance Line" ON, `mode`=`install`, plug in, cold boot, plug in again (log shows which `libapis`
 Launcher mapped), look at the reverse view: lines should sit 40 px higher. Revert: `mode`=`uninstall`, plug in, reboot.
 **Do not run it together with another nvm-override test** (e.g. `datefmt`): a UI change would not be attributable.
+
+## reskin: amber UI test (nvm `libsetupviews` / `libcomwidgets` override)
+`reskin/reskin.sh` installs recoloured UI libraries as `/media/flash/nvm/libsetupviews.so.1` and
+`/media/flash/nvm/libcomwidgets.so.1` (own `mode`/`log.txt`). Background: `docs/discoveries/ui-resources.md`,
+descriptor `patches/reskin-amber.json`. Only payload files present on the stick are installed, so test in stages.
+
+| Library | Stock md5 | Payload md5 (Pillow 13.0.0) |
+| --- | --- | --- |
+| `libsetupviews.so.1` | `89aaa1ea3fb53adf6172592a89f29588` | `75e1f08b3726cadd5b0c129a042b9217` |
+| `libcomwidgets.so.1` | `3672ff479db9e74d0a34172ec65268bd` | `82da33e0f9179d72b1cf6d638447c68b` |
+
+Build (host):
+```
+python3 -m venv fw/.venv-reskin && fw/.venv-reskin/bin/pip install pillow
+fw/.venv-reskin/bin/python -I tools/reskin.py recolor fw/fs/spapp/lib/libsetupviews.so.1.0.0 out/libsetupviews.so.1 \
+    --accent ffa000 --skip 0x58b77,0x68822,0x63d42 --report out/libsetupviews.json --dump out/dump
+python3 -I tools/reskin.py movs-rgb fw/fs/spapp/lib/libcomwidgets.so.1.0.0 out/libcomwidgets.so.1 0x1fd32=ffa000
+for f in out/*.so.1; do md5 -q "$f" > "$f.md5"; done      # md5sum on Linux
+```
+Stages (each: `mode`=`install`, plug in, wait for `install: OK`, car off/on, plug in again; the log shows which copy
+Launcher maps):
+1. `payload/` holds only `libsetupviews.so.1` + `.md5`. Affects Settings (and `libmediaviews`). Look at Settings.
+2. Add `libcomwidgets.so.1` + `.md5`. Launcher itself links it, so check the UI comes up; list highlights turn amber.
+Revert: `mode`=`uninstall`, plug in, reboot. Needs the `gemn_auto.sh` line `[ -f "$USB/reskin/reskin.sh" ] && sh "$USB/reskin/reskin.sh"`
+(already in `tools/usb-diag/gemn_auto.sh`). **Do not combine with another new nvm-override test**, so a problem can be pinned on one change.

@@ -20,4 +20,4 @@ Short, current summaries. Each links back to the evidence in `docs/FINDINGS.md`.
 | Automatic DST / region timezone | [auto-dst-region.md](auto-dst-region.md) | analysed, nothing run |
 | Reverse-camera guide lines | [reverse-camera-guide-lines.md](reverse-camera-guide-lines.md) | analysed, untested on unit |
 | Day/night (dimmer state) stale vs headlights | [day-night-ill.md](day-night-ill.md) | patch C installed, works in the car |
-| UI resources, reskin route | [ui-resources.md](ui-resources.md) | analysed offline, nothing built |
+| UI resources, reskin route | [ui-resources.md](ui-resources.md) | stage 1 (amber Settings) built offline, not installed |
