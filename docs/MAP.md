@@ -147,3 +147,13 @@ delay).
 | Boot restore + night-only tail | `SetupExec::loadSystemSettings` 0x41ef1cd0 |
 | Keys | `setupDimmerState`, `setupDimmerLevel`, `setupIllCtrl` (INI `.DimmerState`, `.DimmerLevel`, `.IllCtrl`) |
 
+## UI resources (FINDINGS 19)
+| What | Where |
+| --- | --- |
+| Home tiles, clock digits, wallpapers | `spapp/lib/activity/default/libhomelauncher.so` rcc `image`; wallpapers at file 0x36fe6, 0x43882, 0x44708, 0x57a0f, 0x59d5c |
+| Settings images | `libsetupviews.so.1.0.0` rcc `setupres` |
+| DSP page / EQ images | `libcomdspviews.so.1.0.0` `dspimages`; `libcomeqviews.so.1.0.0` `images` |
+| Dialogs, top-bar tips | `libcomviews.so.1.0.0` `dialogimages`, `tipswidget`, `springframe` (registered from `.init_array` 0x41e08574…) |
+| Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg`; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
+| Extract tool | `tools/rcc_extract.py` (dump or `--list`) |
+

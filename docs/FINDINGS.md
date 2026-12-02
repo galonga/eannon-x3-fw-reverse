@@ -973,3 +973,31 @@ Full md5 `6a5ce057b32f19576dfd8b60645d3923`, 536136 bytes (stock X3_20250718: `f
   `tools/strings/strtab.py`, `tools/apply_daynight.py` and `tools/usb-patch/x3patch/patch.sh` now key coordinates and known builds
   by stock md5 (`X3_20250718` `f00b52a7…` + `X3_20250812` `6a5ce057…`), with `libinfomodule.so.stock_md5` preventing cross-firmware
   installs. Other Aug libs (e.g. `libsetupmodule` for patch A) are not yet available to check.
+
+## 19. UI resources and the reskin route (2026-12-02, offline; detail in `docs/discoveries/ui-resources.md`)
+Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220f8dd546a0a`; stock
+`lib/module/default/libinfomodule.so` there has md5 `f00b52a739bb333307ee9a841bd02369`. *parsed*
+- No QML or `.qss` files in any partition; `spapp/resource/` holds only `logo/01.jpg`. *parsed*
+- UI images are Qt rcc entries compiled into the libraries, uncompressed, each preceded by a big-endian length
+  word: all 570 PNGs and 5 JPEGs found pass that check (`tools/rcc_extract.py --list`). Counts: libsetupviews 97,
+  libfileviews 81, libcomviews 79, libradio 75, libcomdspviews 68, libbtphone 65, libcarlifeactivity 57,
+  libhomelauncher 41 PNG + 5 JPEG, libcomeqviews 26, others fewer. *parsed*
+- rcc trees (`qInitResources_*` exports): libcomviews `dialogimages`/`tipswidget`/`springframe`, libsetupviews
+  `setupres`, libcomdspviews `dspimages`, libcomeqviews `images`, libfileviews `image`, libwallpaperviews
+  `wallpaperimages`, libmediaviews `mediaimages`, liblogoviews `logoimages`, libhomelauncher `image`, and one per
+  activity plugin. *parsed*
+- Screen is 1024x600: the five wallpapers (`:/wallpaper/wallpaper/wallpaper_1..5.jpg`, paths in
+  `libinfomodule`) are 1024x600 JPEGs at libhomelauncher file 0x36fe6, 0x43882, 0x44708, 0x57a0f, 0x59d5c. *parsed*
+- `libcomviews` registers its trees at load: `.init_array` stubs 0x41e08574 / 0x41e0859c / 0x41e085c4 `blx`
+  `qInitResources_dialogimages` / `_tipswidget` / `_springframe`. *assembly*
+- Qt 5.3.2 `qresource.cpp`: `qRegisterResourceData` appends to the root list (line 846) and
+  `QResourcePrivate::load` takes the first root that has the path (line 266). So the first registration of a
+  path wins. *source (qtbase v5.3.2)*
+- Linking: Launcher and libhomelauncher both `NEEDED` libcomviews.so.1, libcomwidgets.so.1; libhomelauncher also
+  libwallpaperviews.so.1 and libcomeqviews.so.1; libsetup (directstage) needs libsetupviews.so.1; libradio needs
+  libcomdspviews.so.1. *parsed (`objdump -p`)*
+- Consequence (*inferred, untested*): the shared view libraries can be reskinned through the nvm override, and
+  plugin images (home, radio, phone) could be shadowed by adding their paths to an nvm libcomviews resource tree.
+  Layout changes still need plugin code changes, so a reflash or bind mount.
+- Inline stylesheet colours seen in libcomviews: `rgba(15, 15, 15, 180|230|240)`, `rgba(30, 30, 30, 240)`. *strings*
+

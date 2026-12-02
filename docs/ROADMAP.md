@@ -22,6 +22,13 @@
 > on the car. The user's Aug 12 2025 `libinfomodule` matches X3_20250718 apart from a +8 shift and one `powerOn()` store. B/C/strings port
 > coordinates are verified and added to the per-firmware registry (`patcher v1.1.0`, `build_payload.py`, `strtab.py`, `apply_daynight.py`, `patch.sh` with `stock_md5` binding); untested on hardware yet.
 
+> **Update (2026-12-02, UI redesign is now the owner's priority, FINDINGS 19):** UI images are uncompressed rcc entries inside the
+> libraries. Shared view libs (Settings, DSP, EQ, dialogs) are soname-loaded, so they can take the nvm override; home/radio/phone
+> plugins cannot, but their images may be shadowed through an nvm `libcomviews` resource tree (Qt takes the first registration).
+> Next: (1) read `HomeWidget` layout code and find where the blue accent is set in code; (2) build an amber in-place image swap of
+> `libsetupviews` offline and test it on the unit as the first reversible reskin (owner's go-ahead first); (3) prototype the
+> `libcomviews` shadow tree with one home icon. Layout changes wait for `repack.py`.
+
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.
 
 ## Bug 1: Emperor / DSP settings not remembered (top priority)
