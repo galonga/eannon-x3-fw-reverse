@@ -7,6 +7,10 @@ accent hue, dark/mid navy -> neutral graphite) and patches `movs` colour immedia
 Stages (docs/discoveries/ui-resources.md, patches/reskin-amber.json):
   - libsetupviews.so.1: Settings images (39 of 97 PNGs change; colour swatches skipped)
   - libcomwidgets.so.1: list highlight colour, 3 immediates in styleDelegate::paint
+  - libcomviews.so.1: home icon shadows. The home plugin (libhomelauncher) is loaded by full path,
+    so it can't be overridden from nvm. Instead its icon paths are added, with amber glyphs, to the
+    springframe rcc root in libcomviews, which Launcher loads (and registers) first; Qt serves a
+    path from the first root that has it. See rcc.py.
 
 Every image keeps its rcc entry offset and the library keeps its size: a re-encoded PNG must
 fit the original slot (lossless first, then exact palette, then a quantised palette), or the
@@ -22,16 +26,25 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Optional
 
+from . import rcc
+
 # ---- X3_20250718 targets (FINDINGS 19) ----
 SETUPVIEWS = "libsetupviews.so.1"
 COMWIDGETS = "libcomwidgets.so.1"
-SPAPP_PATHS = {
+COMVIEWS = "libcomviews.so.1"
+HOMELAUNCHER = "libhomelauncher.so"      # read only: source of the home icons, never installed
+SPAPP_PATHS = {                           # installed to nvm
     SETUPVIEWS: "lib/libsetupviews.so.1.0.0",
     COMWIDGETS: "lib/libcomwidgets.so.1.0.0",
+    COMVIEWS: "lib/libcomviews.so.1.0.0",
 }
+SOURCE_PATHS = {HOMELAUNCHER: "lib/activity/default/libhomelauncher.so"}
+ALL_STOCK_PATHS = {**SPAPP_PATHS, **SOURCE_PATHS}   # everything a build may read
 STOCK_MD5 = {
     SETUPVIEWS: "89aaa1ea3fb53adf6172592a89f29588",
     COMWIDGETS: "3672ff479db9e74d0a34172ec65268bd",
+    COMVIEWS: "7386051092f69dcdae9a59ac74ac56bb",
+    HOMELAUNCHER: "a29d979a7540d312bea3bf1d8f0c3891",
 }
 DEFAULT_ACCENT = "ffa000"
 # PNGs that show a real colour (key-light swatches blue/cyan, colour wheel): never recolour
@@ -39,6 +52,14 @@ SETUPVIEWS_SKIP = (0x58B77, 0x68822, 0x63D42)
 # styleDelegate::paint: movs r1,#0x41; movs r2,#0xd4; movs r3,#0xeb (list highlight #41d4eb)
 HIGHLIGHT_OFF = 0x1FD32
 HIGHLIGHT_OLD = "41d4eb"
+# libhomelauncher qInitResources_image tables (file offsets)
+HOME_TABLES = (0x184CA, 0x187A2, 0x1900A)
+# libcomviews springframe root: tree at file 0x56d46; qInitResources_springframev (0x2e204) and
+# qCleanupResources_springframev (0x2e220) form names and data as `addw r2/r3, r1(=tree), #imm`
+SPRINGFRAME_TREE = 0x56D46
+SPRINGFRAME_ADDS = ((0x2E20C, 0x2E210), (0x2E228, 0x2E22C))   # (names add, data add) per function
+HOME_ICON_DIR = ":/images/"
+HOME_TEST_ICONS = ("home_btn_setup_n.png", "home_btn_setup_d.png")   # the Settings tile
 
 BLUE_HUE = (165 / 360, 265 / 360)   # cyan .. blue-violet
 MIN_SAT = 0.15
@@ -354,7 +375,124 @@ def patch_movs_rgb(data: bytes, off: int, rgb: str, expect_old: Optional[str] = 
     return bytes(d)
 
 
+# ------------------------------------------------------------------ home icon shadows
+def amber_glyph(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
+    """Home icons are white with alpha: a ~15 % disc and a strong glyph. Tint by alpha, so the
+    glyph becomes the accent and the disc stays as it is."""
+    dec = png_decode(png)
+    if dec is None or dec[2] != 4:
+        raise ReskinError("home icon is not an 8-bit RGBA PNG")
+    w, h, ch, rows = dec
+    acc = [int(accent[i : i + 2], 16) for i in (0, 2, 4)]
+    alphas = [r[x + 3] for r in rows for x in range(0, len(r), 4) if r[x + 3]]
+    disc = max(set(alphas), key=alphas.count)     # the commonest alpha is the disc
+    top = max(alphas)
+    if top <= disc:
+        raise ReskinError("home icon has no glyph above its disc")
+    for r in rows:
+        for x in range(0, len(r), 4):
+            t = _smooth(disc, top, r[x + 3])
+            if t:
+                for c in range(3):
+                    r[x + c] = round(r[x + c] * (1 - t) + acc[c] * t)
+    return _encode(w, h, 6, [bytes(r) for r in rows], 4)
+
+
+def _same_pixels(a: bytes, b: bytes) -> bool:
+    da, db = png_decode(a), png_decode(b)
+    return da is not None and db is not None and da[:3] == db[:3] and da[3] == db[3]
+
+
+def _springframe_tables(lib: bytes) -> tuple[int, int]:
+    """(names rel, data rel) from the init/cleanup add instructions; both functions must agree."""
+    seen = set()
+    for names_at, data_at in SPRINGFRAME_ADDS:
+        n = rcc.decode_add_imm(lib[names_at : names_at + 4])
+        d = rcc.decode_add_imm(lib[data_at : data_at + 4])
+        if n[:2] != (2, 1) or d[:2] != (3, 1):
+            raise ReskinError(f"unexpected registers at {names_at:#x}")
+        seen.add((n[2], d[2]))
+    if len(seen) != 1:
+        raise ReskinError("springframe init and cleanup disagree on the table addresses")
+    return seen.pop()
+
+
+def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ...] = HOME_TEST_ICONS,
+                      accent: str = DEFAULT_ACCENT) -> tuple[bytes, dict]:
+    """Add amber copies of the given home icons to libcomviews' springframe root, in place.
+
+    Room comes from re-encoding springframe's own PNGs losslessly (largest saving first, only as
+    many as needed, each checked pixel-identical). Returns (new library, report)."""
+    home = rcc.files(rcc.parse(homelauncher, *HOME_TABLES).top)
+    names_rel, data_rel = _springframe_tables(comviews)
+    root = rcc.parse(comviews, SPRINGFRAME_TREE, SPRINGFRAME_TREE + names_rel, SPRINGFRAME_TREE + data_rel)
+    stock_files = rcc.files(root.top)
+    for icon in icons:
+        path = HOME_ICON_DIR + icon
+        if path not in home:
+            raise ReskinError(f"{path} is not in libhomelauncher")
+        if path in stock_files:
+            raise ReskinError(f"{path} already exists in libcomviews")
+        rcc.put(root.top, path, rcc.RccFile(amber_glyph(home[path].data, accent)))
+
+    room = root.region_end - root.tree_off
+    candidates = []
+    for path, f in stock_files.items():
+        dec = png_decode(f.data) if f.flags == 0 else None
+        if dec is None:
+            continue
+        w, h, ch, rows = dec
+        new = _encode(w, h, 6 if ch == 4 else 2, [bytes(r) for r in rows], ch)
+        if len(new) < len(f.data):
+            candidates.append((len(f.data) - len(new), path, f, new))
+    candidates.sort(key=lambda c: (-c[0], c[1]))
+    reencoded = []
+    while True:
+        tree, names, data = rcc.serialise(root.top)
+        n_rel = rcc.next_encodable(len(tree))
+        d_rel = rcc.next_encodable(n_rel + len(names))
+        if d_rel + len(data) <= room:
+            break
+        if not candidates:
+            raise ReskinError(f"home icons need {d_rel + len(data) - room} more bytes than libcomviews can free")
+        _saving, path, f, new = candidates.pop(0)
+        if not _same_pixels(f.data, new):
+            raise ReskinError(f"lossless re-encode of {path} changed pixels")
+        f.data = new
+        reencoded.append(path)
+
+    out = bytearray(comviews)
+    block = tree + bytes(n_rel - len(tree)) + names + bytes(d_rel - n_rel - len(names)) + data
+    out[root.tree_off : root.region_end] = block + bytes(room - len(block))
+    for names_at, data_at in SPRINGFRAME_ADDS:
+        out[names_at : names_at + 4] = rcc.encode_add_imm(2, 1, n_rel)
+        out[data_at : data_at + 4] = rcc.encode_add_imm(3, 1, d_rel)
+    if len(out) != len(comviews):
+        raise ReskinError("library size changed")
+
+    # verify: every stock file is still there with the same pixels (or bytes), plus the icons
+    check = rcc.files(rcc.parse(bytes(out), SPRINGFRAME_TREE, SPRINGFRAME_TREE + n_rel, SPRINGFRAME_TREE + d_rel).top)
+    stock_again = rcc.files(rcc.parse(comviews, SPRINGFRAME_TREE, SPRINGFRAME_TREE + names_rel,
+                                      SPRINGFRAME_TREE + data_rel).top)
+    for path, f in stock_again.items():
+        g = check.get(path)
+        if g is None or (g.data != f.data and not _same_pixels(f.data, g.data)):
+            raise ReskinError(f"{path} changed after rebuild")
+    for icon in icons:
+        if not png_well_formed(check[HOME_ICON_DIR + icon].data):
+            raise ReskinError(f"{icon}: malformed after rebuild")
+    report = {"icons": list(icons), "reencoded": len(reencoded), "free_bytes": room - len(block),
+              "names_rel": n_rel, "data_rel": d_rel}
+    return bytes(out), report
+
+
 # ------------------------------------------------------------------ build
+def stock_needed(settings: bool, highlight: bool, home: bool) -> list[str]:
+    """Stock libraries (sonames / file names) the selected stages read."""
+    return ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + (
+        [COMVIEWS, HOMELAUNCHER] if home else [])
+
+
 @dataclass
 class ReskinPayload:
     files: dict[str, bytes] = field(default_factory=dict)       # soname -> bytes
@@ -372,29 +510,37 @@ def build_reskin(
     settings: bool = True,
     highlight: bool = False,
     accent: str = DEFAULT_ACCENT,
+    home: bool = False,
 ) -> ReskinPayload:
-    """Build the selected stages from verified X3_20250718 stock libraries (keyed by soname)."""
-    if not settings and not highlight:
+    """Build the selected stages from verified X3_20250718 stock libraries (keyed by soname;
+    the home stage also needs HOMELAUNCHER, read only)."""
+    if not settings and not highlight and not home:
         raise ReskinError("No reskin stage selected.")
     out = ReskinPayload()
-    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else [])
+    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if home else [])
     lines = [f"accent  #{accent.lower()}"]
-    for name in want:
+    for name in want + ([HOMELAUNCHER] if home else []):
         data = stock.get(name)
         if data is None:
             raise ReskinError(f"Stock {name} is required for the selected reskin stage.")
         got = _md5(data)
         if got != STOCK_MD5[name]:
             raise ReskinError(f"Refusing to reskin: stock {name} md5 is {got}, expected {STOCK_MD5[name]} (X3_20250718).")
+    for name in want:
+        data = stock[name]
         if name == SETUPVIEWS:
             new, report = recolor_library(data, accent, SETUPVIEWS_SKIP)
             counts: dict[str, int] = {}
             for r in report:
                 counts[r["result"]] = counts.get(r["result"], 0) + 1
             out.summary[name] = counts
-        else:
+        elif name == COMWIDGETS:
             new = patch_movs_rgb(data, HIGHLIGHT_OFF, accent, HIGHLIGHT_OLD)
             out.summary[name] = {"colour-constants": 1}
+        else:
+            accent_hue(accent)
+            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], HOME_TEST_ICONS, accent.lower())
+            out.summary[name] = {"home-icons": len(rep["icons"]), "reencoded-lossless": rep["reencoded"]}
         out.files[name] = new
         out.md5s[name] = _md5(new)
         lines.append(f"{name}: stock {STOCK_MD5[name]} -> {out.md5s[name]} {out.summary[name]}")

@@ -19,7 +19,7 @@ import customtkinter as ctk
 from .. import __version__
 from ..core.firmware import supported_firmware_summary
 from ..core.patch_engine import PatchSelection
-from ..core.reskin_engine import SPAPP_PATHS as RESKIN_SPAPP_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5
+from ..core.reskin_engine import ALL_STOCK_PATHS as RESKIN_STOCK_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5, stock_needed
 from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files, load_stock_libinfomodule
 from ..core.stick_inspector import StickStatus, export_safe_diagnostics_zip, inspect_usb_stick
 from ..core.usb_drives import DriveInfo, inspect_target_folder, list_usb_drives
@@ -86,6 +86,7 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_wifi40 = ctk.BooleanVar(value=False)
         self.var_patch_reskin_settings = ctk.BooleanVar(value=False)
         self.var_patch_reskin_highlight = ctk.BooleanVar(value=False)
+        self.var_patch_reskin_home = ctk.BooleanVar(value=False)
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
         self.var_undo_lib = ctk.BooleanVar(value=True)
@@ -460,7 +461,7 @@ class X3PatcherApp(ctk.CTk):
         add_patch_card(
             6,
             "Amber Theme: Settings Screens",
-            "Experimental • Untested on a unit • X3_20250718 only",
+            "Experimental • Works on one unit • X3_20250718 only",
             "Recolours the blue accents in the Settings screens to warm amber, and the steel-blue panels to neutral "
             "graphite (toggles, selected rows, icons). Only images change; the colour-picker swatches stay true. "
             "Installed as a /media/flash/nvm/libsetupviews.so.1 override. Try this on its own first.",
@@ -470,16 +471,26 @@ class X3PatcherApp(ctk.CTk):
         add_patch_card(
             7,
             "Amber Theme: List Highlight Colour",
-            "Experimental • Untested • Launcher library",
+            "Experimental • Works on one unit • Launcher library",
             "Changes the cyan highlight of selected list rows to amber (3 bytes in libcomwidgets.so.1). The Launcher "
             "itself loads this library, so only add it after the Settings theme worked, and keep an Uninstall stick handy.",
             self.var_patch_reskin_highlight,
             warn=True,
         )
+        add_patch_card(
+            8,
+            "Amber Theme: Home Screen Settings Tile (test)",
+            "Experimental • Untested • Launcher library",
+            "Test of the home screen route: the Settings tile's gear turns amber. The home screen can't be replaced "
+            "from nvm, so its icon is added to libcomviews.so.1, which the Launcher loads first. If this works, the "
+            "other tiles can follow. Keep an Uninstall stick handy.",
+            self.var_patch_reskin_home,
+            warn=True,
+        )
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=8, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=9, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -504,7 +515,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=9, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=10, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -828,10 +839,10 @@ class X3PatcherApp(ctk.CTk):
             res = load_stock_libinfomodule(path, progress=prog)
             ui_libs: dict[str, bytes] = {}
             try:
-                found = load_spapp_files(path, list(RESKIN_SPAPP_PATHS.values()), progress=prog)
+                found = load_spapp_files(path, list(RESKIN_STOCK_PATHS.values()), progress=prog)
             except FirmwareError:
                 found = {}
-            for name, rel in RESKIN_SPAPP_PATHS.items():
+            for name, rel in RESKIN_STOCK_PATHS.items():
                 data = found.get(rel)
                 if data is not None and hashlib.md5(data).hexdigest() == RESKIN_STOCK_MD5[name]:
                     ui_libs[name] = data
@@ -856,7 +867,10 @@ class X3PatcherApp(ctk.CTk):
                 fg_color=SUCCESS_BG,
                 text_color=SUCCESS_FG,
             )
-            extra = f" Amber theme UI libraries: {len(self._reskin_stock)} of 2 verified." if self._reskin_stock else ""
+            extra = (
+                f" Amber theme UI libraries: {len(self._reskin_stock)} of {len(RESKIN_STOCK_PATHS)} verified."
+                if self._reskin_stock else ""
+            )
             self._status_label.configure(text=f"Stock {fw.name} libinfomodule.so verified and loaded!{extra}")
         else:
             self._stock_result = None
@@ -914,6 +928,7 @@ class X3PatcherApp(ctk.CTk):
             diag_extras=self.var_diag_extras.get(),
             reskin_settings=self.var_patch_reskin_settings.get(),
             reskin_highlight=self.var_patch_reskin_highlight.get(),
+            reskin_home=self.var_patch_reskin_home.get(),
         )
         if not sel.needs_libinfomodule and not sel.wifi40 and not sel.needs_reskin:
             # Diagnostics-only stick!
@@ -939,7 +954,7 @@ class X3PatcherApp(ctk.CTk):
             return
 
         if sel.needs_reskin:
-            need = [n for n, on in (("libsetupviews.so.1", sel.reskin_settings), ("libcomwidgets.so.1", sel.reskin_highlight)) if on]
+            need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home)
             missing = [n for n in need if n not in self._reskin_stock]
             if missing:
                 messagebox.showwarning(

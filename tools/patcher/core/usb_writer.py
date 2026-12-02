@@ -16,10 +16,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
-from .reskin_engine import COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin
+from .reskin_engine import COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin, stock_needed
 from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
 
-RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS)
+RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS)
 
 
 class UsbWriteError(RuntimeError):
@@ -176,8 +176,9 @@ def prepare_install_stick(
 ) -> WriteResult:
     """Build selected patches and write an install USB stick.
 
-    `reskin_stock` maps soname (`libsetupviews.so.1`, `libcomwidgets.so.1`) to the verified
-    stock X3_20250718 library, needed only when a reskin stage is selected.
+    `reskin_stock` maps soname (`libsetupviews.so.1`, `libcomwidgets.so.1`, `libcomviews.so.1`, and
+    `libhomelauncher.so` as a read-only source) to the verified stock X3_20250718 library, needed
+    only when a reskin stage is selected.
     """
     selection.validate()
     root = Path(usb_root)
@@ -198,8 +199,8 @@ def prepare_install_stick(
     reskin: Optional[ReskinPayload] = None
     if selection.needs_reskin:
         missing = [
-            n for n, on in ((SETUPVIEWS, selection.reskin_settings), (COMWIDGETS, selection.reskin_highlight))
-            if on and not (reskin_stock or {}).get(n)
+            n for n in stock_needed(selection.reskin_settings, selection.reskin_highlight, selection.reskin_home)
+            if not (reskin_stock or {}).get(n)
         ]
         if missing:
             raise UsbWriteError(
@@ -210,7 +211,8 @@ def prepare_install_stick(
         if progress:
             progress("Building amber theme libraries (recolouring images)...")
         reskin = build_reskin(
-            reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight
+            reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight,
+            home=selection.reskin_home,
         )
 
     if progress:
@@ -268,6 +270,11 @@ def prepare_install_stick(
             summary.append(
                 "Amber theme (experimental): list highlight colour (libcomwidgets — loaded by the Launcher itself; "
                 "keep an Uninstall stick handy)"
+            )
+        if selection.reskin_home:
+            summary.append(
+                "Amber theme (experimental): home screen Settings tile in amber (libcomviews — loaded by the "
+                "Launcher itself; keep an Uninstall stick handy)"
             )
     else:
         _clear_reskin_payload(root)

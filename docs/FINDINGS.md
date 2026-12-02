@@ -1028,3 +1028,14 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   plugin mappings. *runtime + inferred*
 - Patcher bug found and fixed: the safe-export summary said "ABORTED" because the script's closing line contains
   "check for ABORT lines above"; the inspector now matches only `ABORT <soname>: …` lines. *host test*
+
+### 19.2 Home icon shadow through libcomviews (2026-12-02, built, not on the unit)
+- All 636 rcc paths across `spapp` are unique; every stored name hash equals `qt_hash`. *parsed (`tools/rcc_tree.py`)*
+- `libcomviews` springframe root: tree file 0x56d46, names +0x292, data +0xf12, tables end 0xa688f; it already has
+  `/images`. Names/data addresses are `addw r2/r3, r1, #imm` at file 0x2e20c/0x2e210 (init) and 0x2e228/0x2e22c
+  (cleanup). *assembly*
+- Built `libcomviews.so.1` `1d6fe68e…` (zlib 1.2.12): `:/images/home_btn_setup_n|d.png` (amber glyph) added; 3
+  springframe PNGs losslessly re-encoded for room; outside the tables only those 4 halfwords differ; no dynamic
+  relocation points into the tables. *parsed*
+- Expected on the unit: the home Settings tile's gear turns amber. If it stays white, first-registration-wins does not
+  hold for this case (e.g. home loads before libcomviews registers, or pixmaps are cached). *inferred, untested*

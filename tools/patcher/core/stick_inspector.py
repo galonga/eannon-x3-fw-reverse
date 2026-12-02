@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .firmware import lookup_firmware, supported_firmware_summary
-from .reskin_engine import SPAPP_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5
+from .reskin_engine import ALL_STOCK_PATHS, SPAPP_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5
 from .squashfs import STOCK_LIBINFOMODULE_MD5
 
 # Extra host-side redaction rules (defense in depth on top of gemn_auto.sh's sed pass)
@@ -81,6 +81,7 @@ class StickStatus:
     reskin_aborts: list[str] = field(default_factory=list)
     reskin_log_tail: str = ""
     reskin_stock_paths: dict[str, str] = field(default_factory=dict)  # soname -> verified stock copy on stick
+    reskin_home_plugin: str = ""   # where Launcher had libhomelauncher.so mapped when the hook ran
 
     diag_snapshot_count: int = 0
     diag_boot_ids: list[str] = field(default_factory=list)
@@ -149,7 +150,15 @@ class StickStatus:
         else:
             lines.append("Amber theme (reskin): no car log yet.")
         if self.reskin_stock_paths:
-            lines.append(f"Stock UI libraries for the amber theme on stick: {len(self.reskin_stock_paths)} of 2 verified.")
+            lines.append(
+                f"Stock UI libraries for the amber theme on stick: {len(self.reskin_stock_paths)} of "
+                f"{len(ALL_STOCK_PATHS)} verified."
+            )
+        if self.reskin_home_plugin:
+            loaded = "not mapped" not in self.reskin_home_plugin
+            lines.append(
+                "Home screen plugin when the stick ran: " + ("already loaded" if loaded else "not loaded yet") + "."
+            )
 
         if self.diag_snapshot_count:
             boots = len(self.diag_boot_ids)
@@ -233,7 +242,7 @@ def inspect_usb_stick(usb_root: str | os.PathLike[str]) -> StickStatus:
                 st.wifi40_last_result = line.strip()
 
     # 4. Parse reskin/ (amber theme): stock dumps, mode, log
-    for name, rel in SPAPP_PATHS.items():
+    for name, rel in ALL_STOCK_PATHS.items():
         p = root / "reskin" / "stock" / Path(rel).name
         if p.is_file() and hashlib.md5(p.read_bytes()).hexdigest() == RESKIN_STOCK_MD5[name]:
             st.reskin_stock_paths[name] = str(p)
@@ -248,6 +257,8 @@ def inspect_usb_stick(usb_root: str | os.PathLike[str]) -> StickStatus:
             if "---- run:" in line:
                 st.reskin_last_run = line.strip()
                 continue
+            if "has libhomelauncher.so from:" in line:
+                st.reskin_home_plugin = line.split("from:", 1)[1].strip()
             for name in SPAPP_PATHS:
                 base = name.split(".so")[0]
                 if f"has {base} from:" in line:
@@ -320,6 +331,7 @@ def export_safe_diagnostics_zip(
             "reskin/payload/BUILD.txt",
             "reskin/payload/libsetupviews.so.1.md5",
             "reskin/payload/libcomwidgets.so.1.md5",
+            "reskin/payload/libcomviews.so.1.md5",
             "diag/runs.txt",
         ]
         for rel in top_files:

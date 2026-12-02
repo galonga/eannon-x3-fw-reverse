@@ -17,9 +17,19 @@
    "change": "styleDelegate::paint list highlight #41d4eb -> #ffa000: file 0x1fd32/0x1fd34/0x1fd36 bytes 41/d4/eb -> ff/a0/00 (movs r1/r2/r3 immediates)",
    "build": "python3 -I tools/reskin.py build - <stock libcomwidgets> <outdir>  (or the USB patcher GUI)",
    "patched_md5": "82da33e0f9179d72b1cf6d638447c68b"
+  },
+  {
+   "lib": "libcomviews.so.1 (stock /application/lib/libcomviews.so.1.0.0); home test",
+   "stock_md5": "7386051092f69dcdae9a59ac74ac56bb",
+   "source": "icons from lib/activity/default/libhomelauncher.so (md5 a29d979a7540d312bea3bf1d8f0c3891, read only)",
+   "change": "springframe rcc root (file 0x56d46..0xa688f) rebuilt in place with :/images/home_btn_setup_n.png and _d.png added (glyph tinted #ffa000 by alpha); 3 springframe PNGs re-encoded losslessly for room; addw immediates at 0x2e20c/0x2e210/0x2e228/0x2e22c repointed (names +0x2ae, data +0xf8a). Size unchanged.",
+   "build": "python3 -I tools/reskin.py build - - <outdir> --comviews <stock libcomviews> --homelauncher <stock libhomelauncher.so>  (or the USB patcher GUI)",
+   "patched_md5": "1d6fe68eb4832a2e0605db511106f7d1",
+   "patched_md5_note": "zlib 1.2.12; depends on the zlib build like libsetupviews",
+   "evidence": "parsed + assembly offline; NOT run on the unit"
   }
  ],
- "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes both). Also offered by the USB patcher GUI v1.2.0 (Amber Theme cards).",
+ "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs only payload files present; uninstall removes all three). Also offered by the USB patcher GUI (v1.2.0; home test card from v1.3.0).",
  "evidence": "parsed + assembly offline; installed on the unit 2026-12-02 (both files, patcher v1.2.0): after a cold boot Launcher maps both from /media/flash/nvm, owner reports the amber UI works (FINDINGS 19.1)",
  "risk": "libcomwidgets is linked by Launcher; if the UI does not start, set mode=uninstall and plug in"
 }

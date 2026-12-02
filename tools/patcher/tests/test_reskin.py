@@ -14,6 +14,7 @@ import zlib
 from pathlib import Path
 from unittest import mock
 
+from tools.patcher.core import rcc
 from tools.patcher.core import reskin_engine as E
 from tools.patcher.core.patch_engine import PatchSelection
 from tools.patcher.core.resources import reskin_script
@@ -103,8 +104,10 @@ class TestReskinEngine(unittest.TestCase):
 
     def test_script_and_engine_agree_on_stock_md5(self) -> None:
         text = reskin_script()
-        for name, md5 in _REAL_STOCK_MD5.items():
-            self.assertIn(f"{name}:$T/application/{E.SPAPP_PATHS[name]}:{md5}", text)
+        for name in E.SPAPP_PATHS:
+            self.assertIn(f"{name}:$T/application/{E.SPAPP_PATHS[name]}:{_REAL_STOCK_MD5[name]}", text)
+        for rel in E.SOURCE_PATHS.values():
+            self.assertIn(f"$T/application/{rel}", text)
 
     def test_build_refuses_wrong_stock(self) -> None:
         with self.assertRaises(E.ReskinError):
@@ -178,6 +181,7 @@ class TestReskinInspector(unittest.TestCase):
                 "2026-12-02 11:00:00 status: Launcher pid 711 has libcomwidgets from: /tmp/sp/application/lib/libcomwidgets.so.1.0.0 \n"
                 "2026-12-02 11:00:00 status: libsetupviews.so.1 stock md5 89aa, nvm copy: abcd\n"
                 "2026-12-02 11:00:00 status: libcomwidgets.so.1 stock md5 3672, nvm copy: none\n"
+                "2026-12-02 11:00:00 status: Launcher pid 711 has libhomelauncher.so from: <not mapped>\n"
                 "2026-12-02 11:00:01 install: finished (check for ABORT lines above). Reboot (car off/on) to load, "
                 "then plug in again to check which copy Launcher maps.\n",
                 encoding="utf-8",
@@ -192,6 +196,7 @@ class TestReskinInspector(unittest.TestCase):
             self.assertEqual(st.reskin_stock_paths, {})  # wrong md5 is not offered as stock
             summary = "\n".join(st.human_summary())
             self.assertIn("libsetupviews ACTIVE from nvm", summary)
+            self.assertIn("Home screen plugin when the stick ran: not loaded yet.", summary)
 
 
 @unittest.skipIf(sys.platform == "win32" or shutil.which("sh") is None, "POSIX /bin/sh required")
@@ -206,6 +211,9 @@ class TestReskinShell(_FakeStock):
         (fake / "proc" / "uptime").write_text("42.0 40.0\n")
         for name, data in unit.items():
             (fake / "application" / "lib" / Path(E.SPAPP_PATHS[name]).name).write_bytes(data)
+        src = fake / "application" / E.SOURCE_PATHS[E.HOMELAUNCHER]
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_bytes(b"home plugin")
         (usb / "payload").mkdir(parents=True, exist_ok=True)
         script = reskin_script()
         for name, md5 in _REAL_STOCK_MD5.items():  # point the script at this test's fake stock libraries
@@ -238,6 +246,8 @@ class TestReskinShell(_FakeStock):
             for name in built.files:
                 self.assertEqual(hashlib.md5((nvm / name).read_bytes()).hexdigest(), built.md5s[name])
             self.assertTrue((td / "usb" / "reskin" / "stock" / "libsetupviews.so.1.0.0").is_file())
+            self.assertTrue((td / "usb" / "reskin" / "stock" / "libhomelauncher.so").is_file())  # read-only source
+            self.assertFalse((nvm / "libhomelauncher.so").exists())
             log = self._run(td, "uninstall", built.files, self.stock)
             self.assertFalse((nvm / E.SETUPVIEWS).exists() or (nvm / E.COMWIDGETS).exists())
         with tempfile.TemporaryDirectory() as tds:
@@ -269,6 +279,65 @@ class TestReskinRealFirmware(unittest.TestCase):
         self.assertEqual(len(new), len(stock[E.SETUPVIEWS]))
         for off, n, _w, _h in E.rcc_png_entries(new):
             self.assertTrue(E.png_well_formed(new[off : off + n]))
+
+    def test_home_icon_shadow_from_firmware(self) -> None:
+        assert _ISP is not None
+        found = load_spapp_files(_ISP, list(E.ALL_STOCK_PATHS.values()))
+        stock = {n: found[p] for n, p in E.ALL_STOCK_PATHS.items()}
+        built = E.build_reskin(stock, settings=False, home=True)
+        self.assertEqual(set(built.files), {E.COMVIEWS})
+        new, old = built.files[E.COMVIEWS], stock[E.COMVIEWS]
+        self.assertEqual(len(new), len(old))
+        # outside springframe's tables only the add immediates of its init/cleanup functions change
+        outside = [i for i in range(len(old)) if old[i] != new[i] and not (E.SPRINGFRAME_TREE <= i < 0xA688F)]
+        self.assertEqual(outside, [0x2E20E, 0x2E212, 0x2E22A, 0x2E22E])
+        n_rel, d_rel = E._springframe_tables(new)
+        got = rcc.files(rcc.parse(new, E.SPRINGFRAME_TREE, E.SPRINGFRAME_TREE + n_rel, E.SPRINGFRAME_TREE + d_rel).top)
+        self.assertEqual(len(got), 47)  # 45 stock + 2 icons
+        for icon in E.HOME_TEST_ICONS:
+            self.assertTrue(E.png_well_formed(got[E.HOME_ICON_DIR + icon].data))
+        # the other libcomviews roots are untouched
+        self.assertEqual(new[:E.SPRINGFRAME_TREE].replace(new[0x2E20C:0x2E230], b"", 1),
+                         old[:E.SPRINGFRAME_TREE].replace(old[0x2E20C:0x2E230], b"", 1))
+
+
+class TestRcc(unittest.TestCase):
+    def test_qt_hash_matches_stock_names(self) -> None:
+        # values from the stock libhomelauncher / libcomviews name tables (tools/rcc_tree.py)
+        self.assertEqual(rcc.qt_hash("home_btn_setup_n.png"), 0x69F9147)
+        self.assertEqual(rcc.qt_hash("home_btn_androidauto_n.png"), 0xE5FC367)
+
+    def test_roundtrip_and_sorted_children(self) -> None:
+        top = rcc.RccDir()
+        names = ["b.png", "a.png", "zz.png", "home_btn_setup_n.png"]
+        for k, n in enumerate(names):
+            rcc.put(top, f":/images/{n}", rcc.RccFile(bytes([k]) * (k + 1)))
+        rcc.put(top, ":/other/x.png", rcc.RccFile(b"x"))
+        tree, nm, data = rcc.serialise(top)
+        lib = b"\xee" * 3 + tree + nm + data + b"\xee"
+        root = rcc.parse(lib, 3, 3 + len(tree), 3 + len(tree) + len(nm))
+        files = rcc.files(root.top)
+        self.assertEqual(files[":/images/zz.png"].data, bytes([2]) * 3)
+        self.assertEqual(files[":/other/x.png"].data, b"x")
+        self.assertEqual(root.region_end, len(lib) - 1)
+        # children of /images are stored sorted by hash (Qt binary-searches them)
+        img = 2 if rcc.qt_hash("images") < rcc.qt_hash("other") else 1
+        _no, _fl, count, first = struct.unpack_from(">IHII", tree, 14 * img)
+        hashes = [struct.unpack_from(">I", nm, struct.unpack_from(">I", tree, 14 * c)[0] + 2)[0]
+                  for c in range(first, first + count)]
+        self.assertEqual(hashes, sorted(hashes))
+
+    def test_thumb_add_immediates(self) -> None:
+        self.assertEqual(rcc.decode_add_imm(bytes.fromhex("01f29222")), (2, 1, 0x292))   # addw r2, r1, #0x292
+        self.assertEqual(rcc.decode_add_imm(bytes.fromhex("01f61273")), (3, 1, 0xF12))   # addw r3, r1, #0xf12
+        self.assertEqual(rcc.decode_add_imm(bytes.fromhex("01f58c62")), (2, 1, 0x460))   # add.w r2, r1, #0x460
+        for imm in (0, 0x2AE, 0xFFF, 0x1700, 0x460, 0x10000):
+            enc = rcc.encode_add_imm(3, 1, imm)
+            self.assertIsNotNone(enc)
+            self.assertEqual(rcc.decode_add_imm(enc), (3, 1, imm))
+        self.assertIsNone(rcc.encode_add_imm(2, 1, 0x1001))
+        self.assertIsNone(rcc.encode_add_imm(2, 1, 0x1010))  # 9 significant bits
+        self.assertEqual(rcc.next_encodable(0x1001), 0x1020)  # 0x81 << 5
 
 
 if __name__ == "__main__":

@@ -155,7 +155,9 @@ delay).
 | DSP page / EQ images | `libcomdspviews.so.1.0.0` `dspimages`; `libcomeqviews.so.1.0.0` `images` |
 | Dialogs, top-bar tips | `libcomviews.so.1.0.0` `dialogimages`, `tipswidget`, `springframe` (registered from `.init_array` 0x41e08574…) |
 | Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg`; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
-| Extract tool | `tools/rcc_extract.py` (dump or `--list`) |
+| Extract tool | `tools/rcc_extract.py` (dump or `--list`); `tools/rcc_tree.py` dumps the path trees |
+| libcomviews springframe rcc root | tree file 0x56d46, names +0x292, data +0xf12, end 0xa688f; `addw` at 0x2e20c/0x2e210 (init), 0x2e228/0x2e22c (cleanup) |
+| libhomelauncher rcc `image` root | tree 0x184ca, names 0x187a2, data 0x1900a (file) |
 | Home layout (all geometry) | `libhomelauncher` `Ui_HomeViewForm::setupUi` Ghidra 0x246a4 (file 0x146a4) |
 | Home tile lists / id names | `.data` file 0x68ea4, 0x68ec8; `HomeWidgetBase::_app_name` file 0x129e8 |
 | List highlight colour `#41d4eb` | `libcomwidgets.so.1.0.0` `styleDelegate::paint`, `movs` at file 0x1fd32 |

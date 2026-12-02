@@ -2,12 +2,12 @@
 # Amber reskin test for the Eanon X3, called from gemn_auto.sh on USB insert.
 # Background: docs/discoveries/ui-resources.md, built by tools/reskin.py.
 #
-# Each payload is a stock UI library with only resource images (libsetupviews) or one colour
-# constant (libcomwidgets) changed. The loader looks for <soname> first in /media/flash/nvm
+# Each payload is a stock UI library with only resource images (libsetupviews), one colour
+# constant (libcomwidgets) or one resource table (libcomviews: amber home icon shadows) changed. The loader looks for <soname> first in /media/flash/nvm
 # (init.gui.rc:4), so a copy there replaces the stock one on the next boot. The stock files are
 # never touched; removing our copies restores stock.
-# libcomwidgets is linked by Launcher itself: if the UI does not come up after installing it,
-# plug the stick in with mode=uninstall (the USB hook runs independently of the UI).
+# libcomwidgets and libcomviews are linked by Launcher itself: if the UI does not come up after
+# installing one, plug the stick in with mode=uninstall (the USB hook runs independently of the UI).
 #
 # Only payload files present in payload/ are installed, so stages can be tested one at a time
 # (put only libsetupviews.so.1 + .md5 there first).
@@ -25,7 +25,11 @@ NVM=$T/media/flash/nvm
 
 # soname  stock file  stock md5 (X3_20250718, the only firmware this was built for)
 LIBS="libsetupviews.so.1:$T/application/lib/libsetupviews.so.1.0.0:89aaa1ea3fb53adf6172592a89f29588
-libcomwidgets.so.1:$T/application/lib/libcomwidgets.so.1.0.0:3672ff479db9e74d0a34172ec65268bd"
+libcomwidgets.so.1:$T/application/lib/libcomwidgets.so.1.0.0:3672ff479db9e74d0a34172ec65268bd
+libcomviews.so.1:$T/application/lib/libcomviews.so.1.0.0:7386051092f69dcdae9a59ac74ac56bb"
+# read only: the home plugin (loaded by full path, so never overridden); the patcher takes the
+# home icons from it. Its mapping also shows whether Launcher had loaded it before this hook ran.
+SOURCES="$T/application/lib/activity/default/libhomelauncher.so"
 
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; sync; }
 md5of() { md5sum "$1" 2>/dev/null | cut -d' ' -f1; }
@@ -43,6 +47,16 @@ for entry in $LIBS; do
 	done
 	log "status: $NAME stock md5 $(md5of "$STOCK"), nvm copy: $([ -f "$NVM/$NAME" ] && md5of "$NVM/$NAME" || echo none)"
 	# read-only on the unit: keep a copy of the stock library on the stick
+	if [ ! -f "$P/stock/$(basename "$STOCK")" ] && [ -f "$STOCK" ]; then
+		mkdir -p "$P/stock" && cp "$STOCK" "$P/stock/" && sync &&
+			log "status: saved stock $(basename "$STOCK") to stick"
+	fi
+done
+for STOCK in $SOURCES; do
+	for p in $LP; do
+		where=$(grep "$(basename "$STOCK")" $T/proc/$p/maps 2>/dev/null | awk '{print $6}' | sort -u | tr '\n' ' ')
+		log "status: Launcher pid $p has $(basename "$STOCK") from: ${where:-<not mapped>}"
+	done
 	if [ ! -f "$P/stock/$(basename "$STOCK")" ] && [ -f "$STOCK" ]; then
 		mkdir -p "$P/stock" && cp "$STOCK" "$P/stock/" && sync &&
 			log "status: saved stock $(basename "$STOCK") to stick"

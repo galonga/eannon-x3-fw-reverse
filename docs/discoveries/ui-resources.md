@@ -35,9 +35,12 @@ library has been overridden on the unit yet.
 - `libcomviews` registers its three trees from `.init_array` (stubs at 0x41e08574/0x41e0859c/0x41e085c4 call
   `qInitResources_*`). *assembly*. Launcher links it directly, so this runs before any plugin is opened.
 - So an nvm `libcomviews.so.1` whose resource tree also contains `:/images/home_btn_*.png` and
-  `:/wallpaper/wallpaper/wallpaper_N.jpg` should shadow `libhomelauncher`'s copies. *inferred, untested*
-- Doing that means rebuilding one rcc tree (tree + names + data) into an appended blob and repointing the
-  three pointers in its `qInitResources_*`, the same append-and-repoint method `strtab.py` uses for strings.
+  `:/wallpaper/wallpaper/wallpaper_N.jpg` should shadow `libhomelauncher`'s copies. *inferred, on-unit test pending (below)*
+- No append needed: `libcomviews`' springframe root (tree file 0x56d46, names +0x292, data +0xf12, ends 0xa688f) already
+  has an `/images` directory, and re-encoding its own PNGs losslessly frees 33.5 KB (dialogimages 71 KB, tipswidget
+  13.6 KB more). So the tree, names and data are rebuilt in place and only the two `addw r2/r3, r1, #imm` in
+  `qInitResources_springframev` (file 0x2e20c/0x2e210) and `qCleanupResources_springframev` (0x2e228/0x2e22c) change.
+  `tools/patcher/core/rcc.py`. *parsed*
 
 ## Ways to reskin, least risky first
 1. **Pick a stock dark wallpaper** (Settings): no change at all.
@@ -81,8 +84,9 @@ All geometry is immediate constants in code. *decompiler*
 - Whether any screen loads images from the filesystem at runtime (only `:/` paths were seen).
 - QPixmapCache or other caching that could keep stock images.
 - Which screens use `styleDelegate` (so where the `#41d4eb` highlight shows).
-- Whether the USB hook (~13 s uptime) runs before Launcher opens `libhomelauncher`. If it does, a bind mount of
-  a patched plugin from nvm could deliver layout changes without a reflash.
+- Whether the USB hook runs before Launcher opens `libhomelauncher` (it runs after Launcher starts, FINDINGS 19.1).
+  `reskin.sh` now logs whether the plugin is mapped. If it isn't yet, a bind mount of a patched plugin from nvm
+  could deliver layout changes without a reflash.
 
 ## Stage 1 build (2026-12-02)
 - `libsetupviews`: 39 of 97 PNGs recoloured (33 lossless, 6 re-encoded as palette PNGs to fit), 55 had no blue, 3 left
@@ -91,3 +95,15 @@ All geometry is immediate constants in code. *decompiler*
 - `libcomwidgets`: list highlight `#41d4eb` -> `#ffa000` (3 immediates). *assembly*
 - Untouched on purpose: `rgba(46, 61, 60,255)` stylesheet panels, the code colours in `libcomviews`, the DSP/EQ/home images.
 
+## Home icon shadow test (2026-12-02, built, not yet on the unit)
+- `tools/rcc_tree.py` dumps every rcc root of a library (follows the PC-relative arithmetic before
+  `blx qRegisterResourceData`). Across all `spapp` libraries: 636 files, every name hash matches `qt_hash`, and **no path
+  is used twice**, so a shadow only hits the plugin it targets. *parsed*
+- The home icons (`:/images/home_btn_*_n|d.png`, 108 or 130 px) are pure white with alpha: the disc is alpha 38, the
+  glyph 240 (`_n`) or 98 (`_d`). The amber version tints by alpha, so the glyph becomes `#ffa000` and the disc stays.
+- Test payload: `libcomviews.so.1` with `home_btn_setup_n.png` and `home_btn_setup_d.png` (the Settings tile) added to
+  the springframe root. 3 springframe PNGs re-encoded to make room (pixel-identical, also checked with Pillow); 76 of 79
+  stock entries in the library keep their bytes; md5 `1d6fe68e…` with zlib 1.2.12. The rebuilt tree has the same shape
+  and hash order as the stock trees `rcc` wrote (its names/data tables are in `.qrc` order, which nothing depends on). *parsed*
+- Patcher card "Amber Theme: Home Screen Settings Tile (test)"; `reskin.sh` installs it as a third library and saves
+  `libhomelauncher.so` (read only, source of the icons) to `reskin/stock/`.

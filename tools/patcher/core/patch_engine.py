@@ -42,6 +42,7 @@ class PatchSelection:
     diag_extras: bool = False      # Optional extras.flag for deeper hardware/UART diagnostics
     reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
     reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
+    reskin_home: bool = False      # Amber home Settings tile (libcomviews resource shadow, experimental)
 
     @property
     def needs_libinfomodule(self) -> bool:
@@ -49,7 +50,7 @@ class PatchSelection:
 
     @property
     def needs_reskin(self) -> bool:
-        return self.reskin_settings or self.reskin_highlight
+        return self.reskin_settings or self.reskin_highlight or self.reskin_home
 
     def validate(self) -> None:
         if self.daynight_ill and not self.emperor_restore:

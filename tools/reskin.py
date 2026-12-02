@@ -5,8 +5,10 @@ Pure Python (no Pillow); the USB patcher GUI uses the same engine, so both give 
 for the same zlib build. Never modifies its input.
 
   build    <stock libsetupviews.so.1.0.0> <stock libcomwidgets.so.1.0.0> <outdir> [--accent RRGGBB]
-      Both stages, md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
-      Pass '-' for a library to skip its stage.
+           [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>]
+      Stages md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
+      Pass '-' for a library to skip its stage. --comviews/--homelauncher add the home icon
+      stage (amber Settings tile shadowed through libcomviews; libhomelauncher is only read).
 
   recolor  <in.so> <out.so> [--accent RRGGBB] [--skip OFF,OFF..] [--report r.json] [--dump DIR]
       Any library: recolour every embedded PNG with blue/cyan pixels in place (bright -> accent
@@ -32,13 +34,18 @@ def opts_of(argv):
 
 def cmd_build(argv):
     sv, cw, out = argv[:3]
-    accent = opts_of(argv[3:]).get('--accent', E.DEFAULT_ACCENT)
+    o = opts_of(argv[3:])
+    accent = o.get('--accent', E.DEFAULT_ACCENT)
+    home = '--comviews' in o or '--homelauncher' in o
     stock = {}
+    if home:
+        stock[E.COMVIEWS] = open(o['--comviews'], 'rb').read()
+        stock[E.HOMELAUNCHER] = open(o['--homelauncher'], 'rb').read()
     if sv != '-':
         stock[E.SETUPVIEWS] = open(sv, 'rb').read()
     if cw != '-':
         stock[E.COMWIDGETS] = open(cw, 'rb').read()
-    p = E.build_reskin(stock, settings=sv != '-', highlight=cw != '-', accent=accent)
+    p = E.build_reskin(stock, settings=sv != '-', highlight=cw != '-', accent=accent, home=home)
     os.makedirs(out, exist_ok=True)
     for name, data in p.files.items():
         open(os.path.join(out, name), 'wb').write(data)
