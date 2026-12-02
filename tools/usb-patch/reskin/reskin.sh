@@ -3,10 +3,11 @@
 # Background: docs/discoveries/ui-resources.md, built by tools/reskin.py.
 #
 # Each payload is a stock UI library with only resource images (libsetupviews), one colour
-# constant (libcomwidgets) or one resource table (libcomviews: amber home icon shadows) changed. The loader looks for <soname> first in /media/flash/nvm
+# constant (libcomwidgets) or one resource table (libcomviews: amber home icon shadows) changed;
+# libapis carries the random-shuffle fix (code only, docs/discoveries/shuffle.md). The loader looks for <soname> first in /media/flash/nvm
 # (init.gui.rc:4), so a copy there replaces the stock one on the next boot. The stock files are
 # never touched; removing our copies restores stock.
-# libcomwidgets and libcomviews are linked by Launcher itself: if the UI does not come up after
+# libcomwidgets, libcomviews and libapis are linked by Launcher itself: if the UI does not come up after
 # installing one, plug the stick in with mode=uninstall (the USB hook runs independently of the UI).
 #
 # Only payload files present in payload/ are installed, so stages can be tested one at a time
@@ -26,7 +27,8 @@ NVM=$T/media/flash/nvm
 # soname  stock file  stock md5 (X3_20250718, the only firmware this was built for)
 LIBS="libsetupviews.so.1:$T/application/lib/libsetupviews.so.1.0.0:89aaa1ea3fb53adf6172592a89f29588
 libcomwidgets.so.1:$T/application/lib/libcomwidgets.so.1.0.0:3672ff479db9e74d0a34172ec65268bd
-libcomviews.so.1:$T/application/lib/libcomviews.so.1.0.0:7386051092f69dcdae9a59ac74ac56bb"
+libcomviews.so.1:$T/application/lib/libcomviews.so.1.0.0:7386051092f69dcdae9a59ac74ac56bb
+libapis.so.1:$T/application/lib/libapis.so.1.0.0:6f02e18a787acf3ce0e5afda3b7bfec5"
 # read only: the home plugin (loaded by full path, so never overridden); the patcher takes the
 # home icons from it. Its mapping also shows whether Launcher had loaded it before this hook ran.
 SOURCES="$T/application/lib/activity/default/libhomelauncher.so"

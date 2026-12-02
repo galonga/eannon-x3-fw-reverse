@@ -21,4 +21,5 @@ Short, current summaries. Each links back to the evidence in `docs/FINDINGS.md`.
 | Reverse-camera guide lines | [reverse-camera-guide-lines.md](reverse-camera-guide-lines.md) | analysed, untested on unit |
 | Day/night (dimmer state) stale vs headlights | [day-night-ill.md](day-night-ill.md) | patch C installed, works in the car |
 | UI resources, reskin route | [ui-resources.md](ui-resources.md) | amber Settings + list highlight + home Settings tile installed, work on the unit |
+| Shuffle play not random (unseeded, blocks of 80) | [shuffle.md](shuffle.md) | fix built (libapis), not on the unit |
 | Day/night by sunrise & sunset (place picked in the patcher) | [day-night-sun.md](day-night-sun.md) | installed (Berlin, no patch C), loaded; no sunrise/sunset transition observed yet |

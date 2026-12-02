@@ -27,17 +27,19 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Optional
 
-from . import rcc
+from . import rcc, shuffle
 
 # ---- X3_20250718 targets (FINDINGS 19) ----
 SETUPVIEWS = "libsetupviews.so.1"
 COMWIDGETS = "libcomwidgets.so.1"
 COMVIEWS = "libcomviews.so.1"
+APIS = shuffle.APIS                       # libapis.so.1: random shuffle play (core/shuffle.py), not a reskin
 HOMELAUNCHER = "libhomelauncher.so"      # read only: source of the home icons, never installed
 SPAPP_PATHS = {                           # installed to nvm
     SETUPVIEWS: "lib/libsetupviews.so.1.0.0",
     COMWIDGETS: "lib/libcomwidgets.so.1.0.0",
     COMVIEWS: "lib/libcomviews.so.1.0.0",
+    APIS: shuffle.APIS_PATH,
 }
 SOURCE_PATHS = {HOMELAUNCHER: "lib/activity/default/libhomelauncher.so"}
 ALL_STOCK_PATHS = {**SPAPP_PATHS, **SOURCE_PATHS}   # everything a build may read
@@ -46,6 +48,7 @@ STOCK_MD5 = {
     COMWIDGETS: "3672ff479db9e74d0a34172ec65268bd",
     COMVIEWS: "7386051092f69dcdae9a59ac74ac56bb",
     HOMELAUNCHER: "a29d979a7540d312bea3bf1d8f0c3891",
+    APIS: shuffle.STOCK_MD5,
 }
 DEFAULT_ACCENT = "ffa000"
 # PNGs that show a real colour (key-light swatches blue/cyan, colour wheel): never recolour
@@ -586,10 +589,10 @@ def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ..
 
 
 # ------------------------------------------------------------------ build
-def stock_needed(settings: bool, highlight: bool, home: bool, clock: bool = False) -> list[str]:
+def stock_needed(settings: bool, highlight: bool, home: bool, clock: bool = False, shuffle: bool = False) -> list[str]:
     """Stock libraries (sonames / file names) the selected stages read."""
     return ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + (
-        [COMVIEWS, HOMELAUNCHER] if home or clock else [])
+        [COMVIEWS, HOMELAUNCHER] if home or clock else []) + ([APIS] if shuffle else [])
 
 
 @dataclass
@@ -611,14 +614,17 @@ def build_reskin(
     accent: str = DEFAULT_ACCENT,
     home: bool = False,
     clock: bool = False,
+    random_shuffle: bool = False,
 ) -> ReskinPayload:
     """Build the selected stages from verified X3_20250718 stock libraries (keyed by soname;
-    the home stage also needs HOMELAUNCHER, read only)."""
+    the home stage also needs HOMELAUNCHER, read only). random_shuffle adds the libapis shuffle fix,
+    which travels the same way (an nvm override installed by reskin.sh)."""
     shadows = (HOME_ICONS if home else ()) + (HOME_CLOCK if clock else ())
-    if not settings and not highlight and not shadows:
+    if not settings and not highlight and not shadows and not random_shuffle:
         raise ReskinError("No reskin stage selected.")
     out = ReskinPayload()
-    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if shadows else [])
+    want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if shadows else []) + (
+        [APIS] if random_shuffle else [])
     lines = [f"accent  #{accent.lower()}"]
     for name in want + ([HOMELAUNCHER] if shadows else []):
         data = stock.get(name)
@@ -635,6 +641,12 @@ def build_reskin(
             for r in report:
                 counts[r["result"]] = counts.get(r["result"], 0) + 1
             out.summary[name] = counts
+        elif name == APIS:
+            try:
+                new = shuffle.build_libapis(data)
+            except shuffle.ShuffleError as e:
+                raise ReskinError(str(e)) from e
+            out.summary[name] = {"shuffle-whole-list": 1}
         elif name == COMWIDGETS:
             new = patch_movs_rgb(data, HIGHLIGHT_OFF, accent, HIGHLIGHT_OLD)
             out.summary[name] = {"colour-constants": 1}

@@ -125,6 +125,7 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_reskin_home = ctk.BooleanVar(value=False)
         self.var_patch_reskin_clock = ctk.BooleanVar(value=False)
         self.var_patch_wallpaper = ctk.BooleanVar(value=False)
+        self.var_patch_shuffle = ctk.BooleanVar(value=False)
         self.var_wall_own = ctk.StringVar(value="")   # path of the owner's picture for slot 4, "" = design
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
@@ -555,10 +556,21 @@ class X3PatcherApp(ctk.CTk):
             warn=True,
         )
         self._build_wallpaper_controls(wall_card)
+        add_patch_card(
+            11,
+            "Random Shuffle Play",
+            "Experimental • Untested • X3_20250718 • Launcher library",
+            "Stock shuffle is never seeded, so it plays the same order after every start, and it only mixes songs "
+            "within blocks of 80 that play one after another in folder order. This shuffles the whole list, in a new "
+            "order each time shuffle is switched on or the list is reloaded (code change in libapis.so.1, which the "
+            "Launcher loads). Keep an Uninstall stick handy.",
+            self.var_patch_shuffle,
+            warn=True,
+        )
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=11, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=12, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -583,7 +595,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=12, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=13, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -1117,6 +1129,7 @@ class X3PatcherApp(ctk.CTk):
             reskin_highlight=self.var_patch_reskin_highlight.get(),
             reskin_home=self.var_patch_reskin_home.get(),
             reskin_clock=self.var_patch_reskin_clock.get(),
+            random_shuffle=self.var_patch_shuffle.get(),
             daynight_sun=self.var_patch_sun.get(),
             sun=sun_cfg,
             wallpapers=walls,
@@ -1145,12 +1158,13 @@ class X3PatcherApp(ctk.CTk):
             return
 
         if sel.needs_reskin:
-            need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home, sel.reskin_clock)
+            need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home, sel.reskin_clock,
+                                sel.random_shuffle)
             missing = [n for n in need if n not in self._reskin_stock]
             if missing:
                 messagebox.showwarning(
                     "Stock UI Libraries Needed",
-                    "The amber theme needs these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
+                    "The amber theme / shuffle fix needs these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
                     "Go to Step 1 and either:\n"
                     "  • Choose your firmware ZIP / ISPBOOOT.BIN (a single .so file is not enough), OR\n"
                     "  • Plug a Read-Only Car Stick into the car once, then inspect it here (it copies them to reskin/stock/).",

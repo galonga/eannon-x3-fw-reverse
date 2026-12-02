@@ -73,6 +73,8 @@ Launcher mapped), look at the reverse view: lines should sit 40 px higher. Rever
 `/media/flash/nvm/libcomwidgets.so.1` and `/media/flash/nvm/libcomviews.so.1` (own `mode`/`log.txt`). It also saves
 `libhomelauncher.so` to `reskin/stock/` (read only: the home icons are built from it) and logs whether Launcher has it mapped. Background: `docs/discoveries/ui-resources.md`,
 descriptor `patches/reskin-amber.json`. Only payload files present on the stick are installed, so test in stages.
+The same script also carries the random-shuffle fix, `/media/flash/nvm/libapis.so.1` (code only, `patches/shuffle-random.json`,
+`docs/discoveries/shuffle.md`); `guideline/guideline.sh` installs the same file, so use one or the other.
 The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and writes these too, with the same engine.
 
 | Library | Stock md5 | Payload md5 (zlib 1.2.12) |
@@ -83,13 +85,14 @@ The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and wri
 | `libcomviews.so.1` (home icons + clock, v1.6.0+) | `7386051092f69dcdae9a59ac74ac56bb` | `73de3727cfc390bbe5df3eef79092f96` |
 | `libcomviews.so.1` (clock only) | `7386051092f69dcdae9a59ac74ac56bb` | `ac4f34cdf3c7df4fe78a99b65a156621` |
 | `libcomviews.so.1` (v1.3.0 Settings-tile test) | `7386051092f69dcdae9a59ac74ac56bb` | `1d6fe68eb4832a2e0605db511106f7d1` |
+| `libapis.so.1` (random shuffle, v1.8.0+) | `6f02e18a787acf3ce0e5afda3b7bfec5` | `0db20b428ce8d1dbf27a9d994b0d5679` |
 
 The `libsetupviews` md5 depends on the zlib build (CPython on Windows may ship zlib-ng): the stick checks the `.md5`
 sidecar written with each build, and an image that would not fit its slot stays stock. `libcomwidgets` is the same everywhere.
 
 Build (host, pure Python, no extra packages): `python3 -I tools/reskin.py build <stock libsetupviews.so.1.0.0>
 <stock libcomwidgets.so.1.0.0> <outdir> [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>]`
-(pass `-` to leave a stage out; the two options add the home icons). It checks the stock md5s and writes each
+(pass `-` to leave a stage out; the two options add the home icons; `--apis <stock libapis.so.1.0.0>` adds the shuffle fix). It checks the stock md5s and writes each
 `<soname>`, `<soname>.md5` and `BUILD.txt`; copy them to `<stick>/reskin/payload/`. For review, `tools/reskin.py recolor
 <lib> <out> --skip 0x58b77,0x68822,0x63d42 --dump <dir>` also writes before/after PNGs.
 Stages (each: `mode`=`install`, plug in, wait for `install: OK`, car off/on, plug in again; the log shows which copy

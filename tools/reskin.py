@@ -6,10 +6,12 @@ for the same zlib build. Never modifies its input.
 
   build    <stock libsetupviews.so.1.0.0> <stock libcomwidgets.so.1.0.0> <outdir> [--accent RRGGBB]
            [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>] [--no-icons] [--clock]
+           [--apis <stock libapis.so.1.0.0>]
       Stages md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
       Pass '-' for a library to skip its stage. --comviews/--homelauncher add the home icon
       stage (22 white home tiles shadowed in amber through libcomviews; libhomelauncher is only read).
       --clock adds the home clock digits, --no-icons leaves the tiles out.
+      --apis adds the random-shuffle fix (libapis.so.1, tools/patcher/core/shuffle.py).
 
   recolor  <in.so> <out.so> [--accent RRGGBB] [--skip OFF,OFF..] [--report r.json] [--dump DIR]
       Any library: recolour every embedded PNG with blue/cyan pixels in place (bright -> accent
@@ -48,8 +50,11 @@ def cmd_build(argv):
         stock[E.SETUPVIEWS] = open(sv, 'rb').read()
     if cw != '-':
         stock[E.COMWIDGETS] = open(cw, 'rb').read()
+    if '--apis' in o:
+        stock[E.APIS] = open(o['--apis'], 'rb').read()
     p = E.build_reskin(stock, settings=sv != '-', highlight=cw != '-', accent=accent,
-                      home=home and '--no-icons' not in flags, clock=home and '--clock' in flags)
+                      home=home and '--no-icons' not in flags, clock=home and '--clock' in flags,
+                      random_shuffle='--apis' in o)
     os.makedirs(out, exist_ok=True)
     for name, data in p.files.items():
         open(os.path.join(out, name), 'wb').write(data)

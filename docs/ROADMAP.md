@@ -35,6 +35,11 @@
 > The unit has no location source, so the place is picked in the patcher. Next: a snapshot shortly before and after a sunset or sunrise (see `day-night-sun.md`).
 > If nothing switches, the stock `KeyTimer` owns the timer and the hook needs another anchor. Port to X3_20250812 only on request.
 
+> **Update (2026-12-02, FINDINGS 21):** shuffle play is unseeded and only shuffles blocks of 80 songs. Fix built (`libapis`
+> nvm override through `reskin.sh`, patcher v1.8.0 card "Random Shuffle Play"), host-tested, **not on the unit**. Next: install
+> with an uninstall stick ready, then listen; plug the stick in again to confirm Launcher maps `nvm/libapis.so.1`.
+> Cover art / tags for the audio player: parked (owner unsure it is missing; tags come from the media processor via `sp_ipc`, MP3 only).
+
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.
 
 ## Bug 1: Emperor / DSP settings not remembered (top priority)

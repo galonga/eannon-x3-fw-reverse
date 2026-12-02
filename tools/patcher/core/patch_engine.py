@@ -49,6 +49,7 @@ class PatchSelection:
     reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
     reskin_home: bool = False      # Amber home icons (libcomviews resource shadow, experimental)
     reskin_clock: bool = False     # Amber home clock digits (same libcomviews, experimental)
+    random_shuffle: bool = False   # Random shuffle play (libapis nvm override via reskin.sh, experimental)
     daynight_sun: bool = False     # Day/Night by sunrise/sunset instead of headlights (requires Patch B)
     sun: Optional["SunConfig"] = None
     wallpapers: tuple = ()         # wallpaper.Wallpaper per replaced picker slot (files go to nvm)
@@ -59,7 +60,8 @@ class PatchSelection:
 
     @property
     def needs_reskin(self) -> bool:
-        return self.reskin_settings or self.reskin_highlight or self.reskin_home or self.reskin_clock
+        return (self.reskin_settings or self.reskin_highlight or self.reskin_home or self.reskin_clock
+                or self.random_shuffle)
 
     def validate(self) -> None:
         if self.daynight_ill and not self.emperor_restore:

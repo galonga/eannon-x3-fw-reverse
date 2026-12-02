@@ -17,10 +17,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
-from .reskin_engine import COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin, stock_needed
+from .reskin_engine import APIS, COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin, stock_needed
 from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
 
-RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS)
+RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS, APIS)
 
 
 class UsbWriteError(RuntimeError):
@@ -201,12 +201,12 @@ def prepare_install_stick(
     if selection.needs_reskin:
         missing = [
             n for n in stock_needed(selection.reskin_settings, selection.reskin_highlight, selection.reskin_home,
-                         selection.reskin_clock)
+                         selection.reskin_clock, selection.random_shuffle)
             if not (reskin_stock or {}).get(n)
         ]
         if missing:
             raise UsbWriteError(
-                "The amber theme needs the stock UI libraries " + ", ".join(missing) + " (X3_20250718). "
+                "The amber theme / shuffle fix needs the stock libraries " + ", ".join(missing) + " (X3_20250718). "
                 "Load the firmware ZIP / ISPBOOOT.BIN in Step 1, or plug a read-only car stick into the car once "
                 "so reskin/stock/ is filled."
             )
@@ -214,7 +214,7 @@ def prepare_install_stick(
             progress("Building amber theme libraries (recolouring images)...")
         reskin = build_reskin(
             reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight,
-            home=selection.reskin_home, clock=selection.reskin_clock,
+            home=selection.reskin_home, clock=selection.reskin_clock, random_shuffle=selection.random_shuffle,
         )
 
     if progress:
@@ -299,6 +299,11 @@ def prepare_install_stick(
             )
         if selection.reskin_clock:
             summary.append("Amber theme (experimental): home screen clock digits in amber (libcomviews)")
+        if selection.random_shuffle:
+            summary.append(
+                "Random shuffle play (experimental): whole list, new order every time (libapis — loaded by the "
+                "Launcher itself; keep an Uninstall stick handy)"
+            )
     else:
         _clear_reskin_payload(root)
         _write_lf(root / "reskin" / "mode", "status\n")

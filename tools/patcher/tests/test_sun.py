@@ -99,7 +99,7 @@ class TestSunCaveArithmetic(unittest.TestCase):
 @unittest.skipIf(shutil.which("clang") is None, "clang not available")
 class TestSunCaveGenerated(unittest.TestCase):
     def test_module_matches_source(self) -> None:
-        r = subprocess.run([sys.executable, "-I", str(_REPO / "tools/patcher/asm/build_sun_cave.py"), "--check"],
+        r = subprocess.run([sys.executable, "-I", str(_REPO / "tools/patcher/asm/build_caves.py"), "--check"],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr or r.stdout)
 

@@ -1,5 +1,5 @@
 @ Day/night from sunrise/sunset ("sun only"), for libinfomodule.so (X3_20250718).
-@ Source of tools/patcher/core/sun_cave.py; rebuild with tools/patcher/asm/build_sun_cave.py.
+@ Source of tools/patcher/core/sun_cave.py; rebuild with tools/patcher/asm/build_caves.py.
 @ Design and evidence: docs/discoveries/day-night-sun.md, FINDINGS 20.
 @
 @ Lives in the code that patch B makes dead (loadSystemSettings' MCU-reset branch), right after

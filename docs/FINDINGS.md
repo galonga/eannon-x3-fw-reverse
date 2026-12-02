@@ -1101,3 +1101,29 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
 - **On the unit (2026-12-02 18:38, unit clock):** the owner installed the Berlin build B + strings + sun **without patch C** (`f1cc408d00136ee95c9f90f9ffaedb10`, BUILD.txt `patches emperor-restore daynight-sun`). After the 18:40 cold boot both `libinfomodule` copies are mapped, nvm one included. Snapshots at 18:40 show `panel.DimmerState=true`, `DimmerLevel=1`: night, as the table wants after Berlin's 15:5x sunset, but night was already stored in the four snapshots before, so this does not yet show the hook running. No transition captured. *runtime*
 - **Not verified:** that the nvm copy's `KeyTimer` is the one running (both copies are mapped, 14); thread safety of
   calling the ILL handler from the timer; behaviour on the unit at all.
+
+## 21. Shuffle play is not random (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/shuffle.md`)
+- **Where:** `MediaPlaylistNavigatorPrivate` in `libapis.so.1.0.0` (prelinked 0x41d10000). `updatePlayingInfo(bool)`
+  0x41d4dc84 calls `updateShuffle(bool)` 0x41d4d8f8 when the mode (`this+0x10`) is 3; `true` from `setPlaybackMode`
+  (0x41d4dfb8) and `_mediaCountChanged` 0x41d4dca0, `false` from `updateCurrentPos` 0x41d4dca8. The order is the
+  `QList<int>` at `this+0x18`. *assembly*
+- **Faults:** `qrand()` (PLT 0x41d36428) is never seeded (no `qsrand`/`srand` import in Launcher or any spapp lib;
+  *parsed*), so the order repeats after a start (*inferred* from Qt's documented default seed 1). Only
+  `min(getCountPerPage(), mediaCount())` entries are shuffled, `LoadPlaylist::getCountPerPage` 0x41d4e41a returns 80,
+  and `nextItemPos` 0x41d4cb8c / `previousItemPos` 0x41d4cfba reuse that one permutation for each block of 80 songs,
+  block after block. The draw loop is O(n^2) (`QListData::remove` per draw). *assembly*
+- **Imports used:** `getCountPerPage` PLT 0x41d35a24 (GOT 0x41dc5a78), `mediaCount` 0x41d372bc (GOT 0x41dc6204),
+  `QTime::currentTime` 0x41d34fc0 (GOT 0x41dc5740; `QTime` returned in r0, as at call site 0x41d474ac). Exactly five calls
+  to `getCountPerPage` in the library, all in the navigator: 0x41d4cdb8, 0x41d4d18e, 0x41d4d93a, 0x41d4db4e, 0x41d4db62.
+  *assembly (stubs decoded by hand, matched to JUMP_SLOT relocs)*
+- **Fix (`patches/shuffle-random.json`):** those five calls ask `mediaCount` instead (whole list; next/previous take the
+  existing `count <= perPage` path at 0x41d4cdbe); the fill loop appends into `this+0x18` (0x41d4d96a `2846`->`3046`); the
+  draw loop 0x41d4d97a..0x41d4da06 becomes a call to an in-place Fisher-Yates (xorshift32, seed `QTime::currentTime()` ms
+  XOR the list's heap address) with no RW state; the list `qDebug()` at 0x41d4da5a is skipped (`b 0x41d4db0c`). Build
+  `0db20b428ce8d1dbf27a9d994b0d5679`, same size, 157 bytes differ, all at those sites. *parsed (tests)*
+- **Host checks:** the cave's bytes, run in a small Thumb-2 interpreter, give exactly the Python model's permutation and
+  restore r4-r6/sp; the model is uniform (chi-square) and changes with the time. *host check*
+- **Delivery:** `/media/flash/nvm/libapis.so.1` via `tools/usb-patch/reskin/reskin.sh` (patcher v1.8.0 card "Random
+  Shuffle Play"). The `libapis` nvm override itself was proven on the unit (reverse-guideline test, 2026-10-26). The
+  2026-12-02 snapshot shows no `libapis.so.1` in nvm. *runtime*. Same file as `tools/usb-patch/guideline`.
+- **Not verified:** anything on the unit (randomness heard, next/previous, rebuild time on a large stick).
