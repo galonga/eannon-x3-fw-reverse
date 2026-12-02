@@ -146,6 +146,10 @@ delay).
 | Dimmer state set / persist | `SetupExec::exec_dimmer_state` 0x41eee2e0, `exec_dimmer_state_only` 0x41eea68c, `systemDimmerState` 0x41eea5d0 |
 | Boot restore + night-only tail | `SetupExec::loadSystemSettings` 0x41ef1cd0 |
 | Keys | `setupDimmerState`, `setupDimmerLevel`, `setupIllCtrl` (INI `.DimmerState`, `.DimmerLevel`, `.IllCtrl`) |
+| 50 ms heartbeat (sun hook) | `KeyTimer::handleTimeout` 0x41ef83b4, epilogue 0x41ef8436 (FINDINGS 20) |
+| Sun cave / ILL filter hook | cave 0x41ef1d44..0x41ef1f24 (needs B); `updateSystemILLActivation` entry 0x41ef35d0 |
+| QDateTime PLT (X3_20250718) | `currentDateTime` 0x41ee4344, `toTime_t` 0x41ee5ad8, `~QDateTime` 0x41ee4048; `mcuCallback` GOT 0x41f39554 |
+| Sun state + table | appended to the RW segment (e.g. 0x41f6bc40 in the Berlin build); layout in `tools/patcher/core/patch_engine.py` `sun_state_blob` |
 
 ## UI resources (FINDINGS 19)
 | What | Where |

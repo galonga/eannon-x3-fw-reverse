@@ -20,4 +20,5 @@ Short, current summaries. Each links back to the evidence in `docs/FINDINGS.md`.
 | Automatic DST / region timezone | [auto-dst-region.md](auto-dst-region.md) | analysed, nothing run |
 | Reverse-camera guide lines | [reverse-camera-guide-lines.md](reverse-camera-guide-lines.md) | analysed, untested on unit |
 | Day/night (dimmer state) stale vs headlights | [day-night-ill.md](day-night-ill.md) | patch C installed, works in the car |
-| UI resources, reskin route | [ui-resources.md](ui-resources.md) | stage 1 (amber Settings) built offline, not installed |
+| UI resources, reskin route | [ui-resources.md](ui-resources.md) | amber Settings + list highlight + home Settings tile installed, work on the unit |
+| Day/night by sunrise & sunset (place picked in the patcher) | [day-night-sun.md](day-night-sun.md) | installed (Berlin, no patch C), loaded; no sunrise/sunset transition observed yet |

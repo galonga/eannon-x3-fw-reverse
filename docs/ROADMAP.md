@@ -28,8 +28,12 @@
 > Step (1) done (FINDINGS 19: home layout is code constants; code accents are `#41d4eb` in libcomwidgets plus two in libcomviews,
 > the rest is images). Step (2) built: `patches/reskin-amber.json`, `tools/usb-patch/reskin`
 > (installed 2026-12-02, works; FINDINGS 19.1). (3) The `libcomviews` shadow test for one home icon is built
-> (FINDINGS 19.2; patcher card); next: run it on the unit, then all home icons. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
+> (FINDINGS 19.2; patcher card) and **works on the unit** (2026-12-02); next: all home icons. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
 > runs before Launcher opens `libhomelauncher` (then a bind mount could deliver them).
+
+> **Update (2026-12-02, FINDINGS 20):** day/night by sunrise & sunset is built (patcher card, `tools/sun_daynight.py`) and installed (Berlin, no patch C), loaded from nvm.
+> The unit has no location source, so the place is picked in the patcher. Next: a snapshot shortly before and after a sunset or sunrise (see `day-night-sun.md`).
+> If nothing switches, the stock `KeyTimer` owns the timer and the hook needs another anchor. Port to X3_20250812 only on request.
 
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.
 

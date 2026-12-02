@@ -253,6 +253,10 @@ def prepare_install_stick(
             summary.append("Patch B: Emperor / DSP Restore Fix (survives cold boots / MCU memory resets)")
         if selection.daynight_ill:
             summary.append("Patch C: Day/Night Mode follows live headlights (ILL) at startup")
+        if selection.daynight_sun and selection.sun is not None:
+            summary.append(
+                f"Day/Night by sunrise & sunset (experimental): {selection.sun.describe()}; headlights no longer switch it"
+            )
         if selection.ui_strings:
             summary.append(f"UI Language String Fixes ({payload.strings_languages} languages updated)")
     else:

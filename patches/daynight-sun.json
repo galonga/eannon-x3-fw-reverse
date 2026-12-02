@@ -1,0 +1,21 @@
+{
+ "name": "daynight-sun: day/night follows sunrise and sunset for a chosen place (headlights ignored)",
+ "docs": "docs/FINDINGS.md section 20, docs/discoveries/day-night-sun.md",
+ "firmware": "X3_20250718 only (FirmwareProfile.sun is None for X3_20250812)",
+ "file": "libinfomodule.so (stock f00b52a739bb333307ee9a841bd02369); requires patch B, patch C optional",
+ "changes": [
+  {"vaddr": "0x41ef8436", "old": "03b030bd (add sp,#0xc; pop {r4,r5,pc})", "new": "b.w sun_tick",
+   "meaning": "KeyTimer::handleTimeout epilogue (50 ms QTimer) -> cave; the cave runs the original epilogue"},
+  {"vaddr": "0x41ef35d0", "old": "2de9f04f (push.w {r4-r11,lr})", "new": "b.w ill_filter",
+   "meaning": "McuCallback::updateSystemILLActivation entry: real ILL events return; calls from sun_check run the original body"},
+  {"vaddr": "0x41ef1d44", "len": 244,
+   "meaning": "cave (tools/patcher/asm/sun_cave.S): every 200 ticks read QDateTime wall seconds, skip before 2023, look up the day's sunrise/sunset, call updateSystemILLActivation(night) when the wanted state changes (always during the first 6 checks)"},
+  {"where": "RW segment, appended after .bss", "len": 1472,
+   "meaning": "state: from_sun u8, last_want u8 (0xff), tick u16, boot_left u8 (6), pad; then 366 x (u16 sunrise, u16 sunset) local clock minutes; polar day (0,1440), polar night (1440,0)"}
+ ],
+ "build": "python3 -I tools/sun_daynight.py build <stock libinfomodule.so> <outdir> --place 'Germany - Berlin'  (or the USB patcher card)",
+ "example_md5": "050b2630bcd8e14f02fc77ef9c6d07eb (Berlin, B + C + tables_final strings + sun); the md5 depends on the place and options, the stick checks the .md5 sidecar",
+ "delivery": "nvm library override (tools/usb-patch/x3patch); undo = previous payload or mode=uninstall",
+ "evidence": "assembly + host tests (tools/patcher/tests/test_sun.py); installed 2026-12-02 (Berlin, B + strings + sun, md5 f1cc408d00136ee95c9f90f9ffaedb10), loaded from nvm; no transition observed yet (FINDINGS 20)",
+ "known_limits": "unit clock must be right and on local time; around summer-time changes the switch can be an hour off for ~3-4 days; CP/AA night signal only on transitions while in front (as stock); a backlight-icon tap holds until the next sunrise/sunset"
+}

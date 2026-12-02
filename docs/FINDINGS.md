@@ -1029,7 +1029,7 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
 - Patcher bug found and fixed: the safe-export summary said "ABORTED" because the script's closing line contains
   "check for ABORT lines above"; the inspector now matches only `ABORT <soname>: …` lines. *host test*
 
-### 19.2 Home icon shadow through libcomviews (2026-12-02, built, not on the unit)
+### 19.2 Home icon shadow through libcomviews (2026-12-02, works on the unit)
 - All 636 rcc paths across `spapp` are unique; every stored name hash equals `qt_hash`. *parsed (`tools/rcc_tree.py`)*
 - `libcomviews` springframe root: tree file 0x56d46, names +0x292, data +0xf12, tables end 0xa688f; it already has
   `/images`. Names/data addresses are `addw r2/r3, r1, #imm` at file 0x2e20c/0x2e210 (init) and 0x2e228/0x2e22c
@@ -1038,4 +1038,32 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   springframe PNGs losslessly re-encoded for room; outside the tables only those 4 halfwords differ; no dynamic
   relocation points into the tables. *parsed*
 - Expected on the unit: the home Settings tile's gear turns amber. If it stays white, first-registration-wins does not
-  hold for this case (e.g. home loads before libcomviews registers, or pixmaps are cached). *inferred, untested*
+  hold for this case (e.g. home loads before libcomviews registers, or pixmaps are cached). *inferred*
+- **Result:** installed 2026-12-02 18:38 (unit clock), cold boot 18:40: Launcher pid 711 maps `libcomviews.so.1` from `/media/flash/nvm` (`1d6fe68e…`) while `libhomelauncher.so` stays the stock file; owner reports the home Settings gear is amber. So the first-registered resource wins over the plugin's own copy. *runtime (reskin/log.txt) + owner*
+
+## 20. Day/night by sunrise & sunset (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/day-night-sun.md`)
+- **No location source on the unit.** `init.rc` defines `gpsserver`/`gpsmain`/`locserver` and a `gps_start` trigger
+  (`insmod /usr/local/drivers/gps.ko`), but nothing fires it and none of those binaries or `gps.ko` are in the image.
+  *parsed.* NMEA strings in the iAP2 configs/`libnmea` are for sending location to an iPhone. *strings.* CarPlay
+  `deviceTimeUpdate` is only logged; Android Auto has no time channel (`auto-dst-region.md`). So the place is chosen in
+  the patcher (city list or lat/lon/offset).
+- **Heartbeat:** `KeyTimer::KeyTimer` (0x41ef8316) starts a 50 ms `QTimer`; `KeyTimer::handleTimeout` (0x41ef83b4) ends
+  with `add sp,#0xc; pop {r4,r5,pc}` at 0x41ef8436 (`03b0 30bd`), also reached by the `cbz` at 0x41ef842e. *assembly*
+- **Switch:** `McuCallback::updateSystemILLActivation` 0x41ef35d0 starts with `push.w {r4-r11,lr}` (`2de9 f04f`); its body
+  does not read `this` and does dimmer state, `send_mcu_ill`, key light and the CP/AA night signals (15.2). *decompiler +
+  assembly*
+- **Imports used from the cave** (ARM PLT stubs, called with `blx`; GOT slots decoded by hand and matched to `objdump -R`):
+  `QDateTime::currentDateTime` 0x41ee4344 (GOT 0x41f38bb8, result via pointer in r0), `QDateTime::toTime_t` 0x41ee5ad8
+  (GOT 0x41f3934c), `QDateTime::~QDateTime` 0x41ee4048 (GOT 0x41f38ac4). `McuCallback::mcuCallback` GOT slot
+  0x41f39554. *assembly*
+- **Cave:** 0x41ef1d44..0x41ef1f24 (after patch C's 24 bytes at 0x41ef1d2c), inside the RstMemory branch that patch B
+  makes dead; no branch from outside the range targets it. *assembly (scan of all branches in the text)*
+- **Build (Berlin, B + C + strings + sun):** md5 `050b2630bcd8e14f02fc77ef9c6d07eb`, 743420 bytes, state block
+  0x41f6bc40 (appended to the RW segment after `.bss`); hooks `b.w` into the cave, literals resolve to the state block
+  and GOT slot; text bytes differ only at the cave, both hooks, patch B/C and the ELF/program headers. Existing builds
+  (B-only `fae35255…`, B+C+strings `cf3cb416…`) are byte-identical after the RW-append refactor. *parsed (tests)*
+- **Arithmetic:** no `sdiv`/`udiv` on this core; /86400, /60 and the 1461-day cycle use reciprocal multiplies, each
+  checked exhaustively over its input range; the day index is within 1 day of the calendar 2023..2040. *host check*
+- **On the unit (2026-12-02 18:38, unit clock):** the owner installed the Berlin build B + strings + sun **without patch C** (`f1cc408d00136ee95c9f90f9ffaedb10`, BUILD.txt `patches emperor-restore daynight-sun`). After the 18:40 cold boot both `libinfomodule` copies are mapped, nvm one included. Snapshots at 18:40 show `panel.DimmerState=true`, `DimmerLevel=1`: night, as the table wants after Berlin's 15:5x sunset, but night was already stored in the four snapshots before, so this does not yet show the hook running. No transition captured. *runtime*
+- **Not verified:** that the nvm copy's `KeyTimer` is the one running (both copies are mapped, 14); thread safety of
+  calling the ILL handler from the timer; behaviour on the unit at all.

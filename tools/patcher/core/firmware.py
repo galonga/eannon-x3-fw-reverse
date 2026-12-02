@@ -29,6 +29,22 @@ class FirmwareProfile:
     plt_exec_dimmer_state: int
     tables_va: int
     tested_on_unit: bool
+    sun: Optional["SunCoords"] = None   # day/night-by-sun patch; None = not ported to this firmware
+
+
+@dataclass(frozen=True)
+class SunCoords:
+    """Addresses for the day/night-by-sun patch (FINDINGS 20). All Ghidra vaddrs."""
+    cave: int                 # first free byte after patch C's cave (dead with patch B)
+    cave_end: int             # end of the dead MCU-reset branch (patch B's branch target)
+    tick_site: int            # KeyTimer::handleTimeout epilogue `add sp,#0xc; pop {r4,r5,pc}`
+    tick_site_old: bytes
+    ill_func: int             # McuCallback::updateSystemILLActivation, starts `push.w {r4-r11,lr}`
+    ill_func_old: bytes
+    plt_current_datetime: int
+    plt_to_time_t: int
+    plt_datetime_dtor: int
+    got_mcu_callback: int     # GOT slot of McuCallback::mcuCallback
 
 
 FIRMWARES_BY_STOCK_MD5: dict[str, FirmwareProfile] = {
@@ -50,6 +66,18 @@ FIRMWARES_BY_STOCK_MD5: dict[str, FirmwareProfile] = {
         plt_exec_dimmer_state=0x41EE54B8,
         tables_va=0x41F30280,
         tested_on_unit=True,
+        sun=SunCoords(
+            cave=0x41EF1D44,
+            cave_end=0x41EF1F24,
+            tick_site=0x41EF8436,
+            tick_site_old=bytes.fromhex("03b030bd"),
+            ill_func=0x41EF35D0,
+            ill_func_old=bytes.fromhex("2de9f04f"),
+            plt_current_datetime=0x41EE4344,
+            plt_to_time_t=0x41EE5AD8,
+            plt_datetime_dtor=0x41EE4048,
+            got_mcu_callback=0x41F39554,
+        ),
     ),
     STOCK_LIBINFOMODULE_MD5_20250812: FirmwareProfile(
         name="X3_20250812",

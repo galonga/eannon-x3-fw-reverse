@@ -5,6 +5,7 @@ all firmwares registered in `tools/patcher/core/firmware.py`:
   - Patch B: Emperor (DSP) restore (`beq.w` -> `b.w`)
   - Patch C: Day/Night follows live ILL at boot (24-byte cave + 8-byte call site; requires Patch B)
   - UI Language String Fixes (20 language tables via ELF RELA + post-.bss string blob)
+  - Day/Night by sunrise/sunset ("sun only"; cave after Patch C + state/table blob; requires Patch B)
 
 Exact byte-for-byte parity with `tools/build_payload.py` and `tools/strings/strtab.py`.
 """
@@ -16,8 +17,10 @@ import struct
 from dataclasses import dataclass
 from typing import Optional
 
+from . import sun_cave
 from .firmware import FirmwareProfile, lookup_firmware, supported_firmware_summary
 from .resources import tables_final_path
+from .sun import DST_RULES, build_table, table_summary
 
 # Patch C constant length
 CAVE_REGION_LEN = 24
@@ -43,10 +46,12 @@ class PatchSelection:
     reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
     reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
     reskin_home: bool = False      # Amber home Settings tile (libcomviews resource shadow, experimental)
+    daynight_sun: bool = False     # Day/Night by sunrise/sunset instead of headlights (requires Patch B)
+    sun: Optional["SunConfig"] = None
 
     @property
     def needs_libinfomodule(self) -> bool:
-        return self.emperor_restore or self.daynight_ill or self.ui_strings
+        return self.emperor_restore or self.daynight_ill or self.ui_strings or self.daynight_sun
 
     @property
     def needs_reskin(self) -> bool:
@@ -55,6 +60,38 @@ class PatchSelection:
     def validate(self) -> None:
         if self.daynight_ill and not self.emperor_restore:
             raise PatchError("Day/Night ILL fix (Patch C) requires Emperor Restore (Patch B).")
+        if self.daynight_sun:
+            if not self.emperor_restore:
+                raise PatchError("Day/Night by sunrise/sunset requires Emperor Restore (Patch B).")
+            if self.sun is None:
+                raise PatchError("Day/Night by sunrise/sunset needs a location.")
+            self.sun.validate()
+
+
+@dataclass(frozen=True)
+class SunConfig:
+    """Where the car is, in the terms the unit's clock uses."""
+    name: str
+    lat: float
+    lon: float
+    utc_offset_min: int          # standard (winter) offset of the unit's clock
+    dst: str = "none"            # sun.DST_RULES key
+    clock_follows_dst: bool = True  # the unit's clock is moved to summer time (by hand or by the phone)
+
+    def validate(self) -> None:
+        if self.dst not in DST_RULES:
+            raise PatchError(f"Unknown summer-time rule {self.dst!r}")
+        if not (-90 <= self.lat <= 90 and -180 <= self.lon <= 180 and -720 <= self.utc_offset_min <= 840):
+            raise PatchError("Location out of range (latitude -90..90, longitude -180..180, UTC -12..+14 h)")
+
+    def table(self) -> list[tuple[int, int]]:
+        return build_table(self.lat, self.lon, self.utc_offset_min, self.dst, self.clock_follows_dst)
+
+    def describe(self) -> str:
+        off = self.utc_offset_min
+        dst = DST_RULES[self.dst][0] if self.clock_follows_dst else "clock stays on standard time"
+        return (f"{self.name} ({self.lat:.2f}, {self.lon:.2f}), UTC{'+' if off >= 0 else '-'}"
+                f"{abs(off) // 60}:{abs(off) % 60:02d}, {dst}")
 
 
 @dataclass
@@ -193,6 +230,128 @@ def _strtab_check(elf: _Elf, tables_va: int) -> None:
             elf.cstr(add).decode("utf-8")
 
 
+def _rw_segment(elf: _Elf) -> list[int]:
+    rw = [p for p in elf.loads() if p[6] & 2]
+    if len(rw) != 1 or rw[0] is not elf.loads()[-1]:
+        raise PatchError("Unexpected ELF PT_LOAD layout in libinfomodule.so")
+    return rw[0]
+
+
+def _rw_append_va(elf: _Elf) -> int:
+    """Where a blob appended to the RW segment will start (16-aligned, after .bss)."""
+    p = _rw_segment(elf)
+    return (p[2] + p[5] + 15) & ~15
+
+
+def _rw_append(elf: _Elf, blob_va: int, blob: bytes | bytearray) -> None:
+    """Append `blob` at `blob_va` to the last (RW) PT_LOAD: .bss becomes file-backed zeros, the
+    segment grows, and everything after it in the file (section headers) moves down."""
+    p = _rw_segment(elf)
+    if blob_va != _rw_append_va(elf):
+        raise PatchError("RW blob address changed")
+    fend = p[1] + p[4]
+    blob = bytearray(blob)
+    grow = blob_va - p[2] - p[4] + len(blob)
+    grow_al = (grow + 3) & ~3
+    blob += b"\0" * (grow_al - grow)
+    ins = bytes(blob_va - p[2] - p[4]) + bytes(blob)
+    d = elf.d
+    d[fend:fend] = ins
+    shift = len(ins)
+    elf.shoff += shift
+    struct.pack_into("<I", d, 0x20, elf.shoff)
+
+    for q in elf.ph:
+        if q is p:
+            q[4] = q[5] = blob_va - p[2] + len(blob)
+        elif q[1] >= fend and q[4]:
+            q[1] += shift
+    for i, q in enumerate(elf.ph):
+        struct.pack_into("<8I", d, elf.phoff + 32 * i, *q)
+    for i, s in enumerate(elf.sh):
+        if (s[2] & 2) == 0 and s[4] >= fend:
+            s[4] += shift
+        struct.pack_into("<10I", d, elf.shoff + 40 * i, *s)
+
+
+def _thumb_b(pc: int, target: int) -> bytes:
+    """Encode Thumb-2 B.W (T4) to a Thumb target."""
+    off = target - (pc + 4)
+    if not (-(1 << 24) <= off < (1 << 24)) or off % 2:
+        raise PatchError(f"Thumb branch target out of range: pc={pc:#x} target={target:#x}")
+    sgn = (off >> 24) & 1
+    i1, i2 = (off >> 23) & 1, (off >> 22) & 1
+    j1, j2 = (~(i1 ^ sgn)) & 1, (~(i2 ^ sgn)) & 1
+    hw1 = 0xF000 | (sgn << 10) | ((off >> 12) & 0x3FF)
+    hw2 = 0x9000 | (j1 << 13) | (j2 << 11) | ((off >> 1) & 0x7FF)
+    return hw1.to_bytes(2, "little") + hw2.to_bytes(2, "little")
+
+
+SUN_BOOT_CHECKS = 6   # checks (~10 s apart) after start that always apply the sun state
+
+
+def sun_state_blob(table: list[tuple[int, int]]) -> bytes:
+    """State block read by sun_cave.S: flags, then 366 x (u16 sunrise, u16 sunset)."""
+    if len(table) != 366 or any(not (0 <= a <= 1440 and 0 <= b <= 1440) for a, b in table):
+        raise PatchError("Sun table must have 366 entries of minutes 0..1440")
+    head = struct.pack("<BBHB3x", 0, 0xFF, 0, SUN_BOOT_CHECKS)
+    return head + b"".join(struct.pack("<HH", a, b) for a, b in table)
+
+
+def _apply_sun(d: bytearray, fw: FirmwareProfile, cfg: SunConfig) -> tuple[bytearray, int]:
+    """Day/night by sunrise/sunset. Returns (new data, state block vaddr)."""
+    sc = fw.sun
+    if sc is None:
+        raise PatchError(f"Day/Night by sunrise/sunset is not available for {fw.name} yet.")
+    if d[fw.patchb_off] != fw.patchb_new:
+        raise PatchError("Day/Night by sunrise/sunset requires Patch B to be applied first")
+    code = bytearray(sun_cave.CODE)
+    L = sun_cave.LABELS
+    if sc.cave + len(code) > sc.cave_end:
+        raise PatchError("Sun code does not fit the dead branch")
+    if sc.cave & 3:
+        raise PatchError("Sun cave must be 4-aligned (the code's literal pool assumes it)")
+
+    def at(lbl: str) -> int:
+        return sc.cave + L[lbl]
+
+    def put(lbl: str, b: bytes) -> None:
+        o = L[lbl]
+        if code[o : o + 4] not in (bytes.fromhex("00f000f8"), bytes.fromhex("00f000b8"), bytes(4)):
+            raise PatchError(f"sun_cave placeholder {lbl} not found")
+        code[o : o + 4] = b
+
+    for site, old in ((sc.tick_site, sc.tick_site_old), (sc.ill_func, sc.ill_func_old)):
+        o = site - fw.base
+        if bytes(d[o : o + 4]) != old:
+            raise PatchError(f"Sun patch site {site:#x} does not match stock bytes")
+
+    elf = _Elf(d)
+    state_va = _rw_append_va(elf)
+    _rw_append(elf, state_va, sun_state_blob(cfg.table()))
+    d = elf.d
+
+    put("CALL_CURRENT_DATETIME", _thumb_call(at("CALL_CURRENT_DATETIME"), sc.plt_current_datetime, True))
+    put("CALL_TO_TIME_T", _thumb_call(at("CALL_TO_TIME_T"), sc.plt_to_time_t, True))
+    put("CALL_DTOR", _thumb_call(at("CALL_DTOR"), sc.plt_datetime_dtor, True))
+    put("CALL_ILL", _thumb_call(at("CALL_ILL"), sc.ill_func, False))
+    put("JMP_ILL_BODY", _thumb_b(at("JMP_ILL_BODY"), sc.ill_func + 4))
+    for lit, anc, target in (
+        ("LIT_STATE_TICK", "ANC_STATE_TICK", state_va),
+        ("LIT_STATE_FILTER", "ANC_STATE_FILTER", state_va),
+        ("LIT_GOT_MCUCB", "ANC_GOT_MCUCB", sc.got_mcu_callback),
+    ):
+        put(lit, struct.pack("<I", (target - (at(anc) + 4)) & 0xFFFFFFFF))
+
+    o = sc.cave - fw.base
+    d[o : o + len(code)] = code
+    o = sc.tick_site - fw.base
+    d[o : o + 4] = _thumb_b(sc.tick_site, at("sun_tick"))
+    o = sc.ill_func - fw.base
+    d[o : o + 4] = _thumb_b(sc.ill_func, at("ill_filter"))
+    return d, state_va
+
+
 def _apply_ui_strings(
     data: bytearray,
     tables_json: dict[str, Optional[list[str]]],
@@ -224,12 +383,7 @@ def _apply_ui_strings(
         return data, 0
 
     rel = _strtab_rela_index(elf)
-    rw = [p for p in elf.loads() if p[6] & 2]
-    if len(rw) != 1 or rw[0] is not elf.loads()[-1]:
-        raise PatchError("Unexpected ELF PT_LOAD layout in libinfomodule.so")
-    p = rw[0]
-    fend = p[1] + p[4]
-    blob_va = (p[2] + p[5] + 15) & ~15
+    blob_va = _rw_append_va(elf)
     blob = bytearray()
     seen: dict[bytes, int] = {}
     edits: list[tuple[int, int]] = []
@@ -247,27 +401,8 @@ def _apply_ui_strings(
                 blob += b + b"\0"
             edits.append((t + 4 * i, seen[b]))
 
-    grow = blob_va - p[2] - p[4] + len(blob)
-    grow_al = (grow + 3) & ~3
-    blob += b"\0" * (grow_al - grow)
-    ins = bytes(blob_va - p[2] - p[4]) + bytes(blob)
+    _rw_append(elf, blob_va, blob)
     d = elf.d
-    d[fend:fend] = ins
-    shift = len(ins)
-    elf.shoff += shift
-    struct.pack_into("<I", d, 0x20, elf.shoff)
-
-    for q in elf.ph:
-        if q is p:
-            q[4] = q[5] = blob_va - p[2] + len(blob)
-        elif q[1] >= fend and q[4]:
-            q[1] += shift
-    for i, q in enumerate(elf.ph):
-        struct.pack_into("<8I", d, elf.phoff + 32 * i, *q)
-    for i, s in enumerate(elf.sh):
-        if (s[2] & 2) == 0 and s[4] >= fend:
-            s[4] += shift
-        struct.pack_into("<10I", d, elf.shoff + 40 * i, *s)
 
     for slot, va in edits:
         if slot not in rel:
@@ -324,6 +459,14 @@ def build_libinfomodule(
         _apply_patch_c(d, fw)
         applied.append("daynight-ill")
 
+    sun_line = ""
+    if selection.daynight_sun:
+        assert selection.sun is not None
+        d, state_va = _apply_sun(d, fw, selection.sun)
+        applied.append("daynight-sun")
+        sun_line = (f"sun     {selection.sun.describe()}; state {state_va:#x}\n"
+                    f"        {table_summary(selection.sun.table())}\n")
+
     out_bytes = bytes(d)
     out_md5 = _md5(out_bytes)
     strings_line = f"tables_final.json ({n_langs} languages)" if selection.ui_strings else "stock (unchanged)"
@@ -333,6 +476,7 @@ def build_libinfomodule(
         f"input   libinfomodule.so md5 {fw.stock_md5}\n"
         f"patches {patch_names}\n"
         f"strings {strings_line}\n"
+        f"{sun_line}"
         f"output  libinfomodule.so md5 {out_md5}, {len(out_bytes)} bytes\n"
     )
     return BuiltPayload(

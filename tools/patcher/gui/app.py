@@ -18,7 +18,8 @@ import customtkinter as ctk
 
 from .. import __version__
 from ..core.firmware import supported_firmware_summary
-from ..core.patch_engine import PatchSelection
+from ..core.patch_engine import PatchError, PatchSelection, SunConfig
+from ..core.sun import DST_RULES, PLACES, build_table, place_by_name, table_summary
 from ..core.reskin_engine import ALL_STOCK_PATHS as RESKIN_STOCK_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5, stock_needed
 from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files, load_stock_libinfomodule
 from ..core.stick_inspector import StickStatus, export_safe_diagnostics_zip, inspect_usb_stick
@@ -43,6 +44,32 @@ ERR_BG = ("#fee2e2", "#3f1515")
 ERR_FG = ("#991b1b", "#fca5a5")
 CARD_BG = ("#f4f6f9", "#1e222b")
 MUTED_FG = ("#525d6e", "#9aa5b5")
+
+
+def _fmt_offset(minutes: int) -> str:
+    sign = "+" if minutes >= 0 else "-"
+    h, m = divmod(abs(minutes), 60)
+    return f"{sign}{h}" + (f":{m:02d}" if m else "")
+
+
+def _parse_offset(text: str) -> int:
+    """'+1', '-5', '+5:30', '5.5' -> minutes."""
+    t = text.strip().replace("UTC", "").replace(" ", "")
+    if not t:
+        raise ValueError("UTC offset is empty")
+    sign = -1 if t.startswith("-") else 1
+    t = t.lstrip("+-")
+    if ":" in t:
+        h, m = t.split(":", 1)
+        return sign * (int(h) * 60 + int(m))
+    return sign * round(float(t.replace(",", ".")) * 60)
+
+
+def _default_place():
+    """A place whose winter UTC offset matches this computer's, else the first one. Offline guess only."""
+    import time
+    std = -time.timezone // 60
+    return next((p for p in PLACES if p.utc_offset_min == std), PLACES[0])
 
 
 def _open_folder_in_file_manager(folder: Path) -> None:
@@ -83,6 +110,14 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_emperor = ctk.BooleanVar(value=True)
         self.var_patch_daynight = ctk.BooleanVar(value=True)
         self.var_patch_strings = ctk.BooleanVar(value=True)
+        self.var_patch_sun = ctk.BooleanVar(value=False)
+        default_place = _default_place()
+        self.var_sun_place = ctk.StringVar(value=default_place.name)
+        self.var_sun_lat = ctk.StringVar(value=f"{default_place.lat:.2f}")
+        self.var_sun_lon = ctk.StringVar(value=f"{default_place.lon:.2f}")
+        self.var_sun_utc = ctk.StringVar(value=_fmt_offset(default_place.utc_offset_min))
+        self.var_sun_dst = ctk.StringVar(value=DST_RULES[default_place.dst][0])
+        self.var_sun_clock_dst = ctk.BooleanVar(value=True)
         self.var_patch_wifi40 = ctk.BooleanVar(value=False)
         self.var_patch_reskin_settings = ctk.BooleanVar(value=False)
         self.var_patch_reskin_highlight = ctk.BooleanVar(value=False)
@@ -396,7 +431,7 @@ class X3PatcherApp(ctk.CTk):
             var: ctk.BooleanVar,
             cmd: Optional[Callable[[], None]] = None,
             warn: bool = False,
-        ) -> None:
+        ) -> ctk.CTkFrame:
             card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
             card.grid(row=row, column=0, sticky="ew", pady=(0, 10))
             card.grid_columnconfigure(0, weight=1)
@@ -424,6 +459,7 @@ class X3PatcherApp(ctk.CTk):
 
             sw = ctk.CTkSwitch(card, text="", variable=var, width=52, command=cmd)
             sw.grid(row=0, column=1, rowspan=2, padx=18, pady=12)
+            return card
 
         add_patch_card(
             2,
@@ -443,15 +479,27 @@ class X3PatcherApp(ctk.CTk):
             self.var_patch_daynight,
             cmd=self._on_daynight_toggled,
         )
-        add_patch_card(
+        sun_card = add_patch_card(
             4,
+            "Day / Night by Sunrise & Sunset",
+            "Experimental • Untested • Requires Patch B",
+            "Switches day/night mode (and CarPlay / Android Auto night mode) at sunrise and sunset for the place below, "
+            "instead of following the headlights. The unit has no GPS, so pick the place here. Tapping the backlight icon "
+            "still overrides it until the next sunrise or sunset.",
+            self.var_patch_sun,
+            cmd=self._on_sun_toggled,
+            warn=True,
+        )
+        self._build_sun_controls(sun_card)
+        add_patch_card(
+            5,
             "UI Language & Translation Fixes",
             "20 Languages • Needs Firmware",
             "Fixes mistranslated, truncated, and awkward menu strings across 20 built-in UI languages (including English).",
             self.var_patch_strings,
         )
         add_patch_card(
-            5,
+            6,
             "Wi-Fi 40 MHz for Wireless Android Auto / CarPlay (wifi40)",
             "Verified • No Firmware Needed",
             "Upgrades the head unit's 5 GHz Wi-Fi AP from 20 MHz to 40 MHz (HT40) for smoother wireless projection. "
@@ -459,7 +507,7 @@ class X3PatcherApp(ctk.CTk):
             self.var_patch_wifi40,
         )
         add_patch_card(
-            6,
+            7,
             "Amber Theme: Settings Screens",
             "Experimental • Works on one unit • X3_20250718 only",
             "Recolours the blue accents in the Settings screens to warm amber, and the steel-blue panels to neutral "
@@ -469,7 +517,7 @@ class X3PatcherApp(ctk.CTk):
             warn=True,
         )
         add_patch_card(
-            7,
+            8,
             "Amber Theme: List Highlight Colour",
             "Experimental • Works on one unit • Launcher library",
             "Changes the cyan highlight of selected list rows to amber (3 bytes in libcomwidgets.so.1). The Launcher "
@@ -478,7 +526,7 @@ class X3PatcherApp(ctk.CTk):
             warn=True,
         )
         add_patch_card(
-            8,
+            9,
             "Amber Theme: Home Screen Settings Tile (test)",
             "Experimental • Untested • Launcher library",
             "Test of the home screen route: the Settings tile's gear turns amber. The home screen can't be replaced "
@@ -490,7 +538,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=9, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=10, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -515,7 +563,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=10, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=11, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -894,6 +942,75 @@ class X3PatcherApp(ctk.CTk):
         if not self.var_patch_emperor.get() and self.var_patch_daynight.get():
             self.var_patch_daynight.set(False)
             self._status_label.configure(text="Day/Night ILL (Patch C) was turned off because it requires Emperor Restore (Patch B).")
+        if not self.var_patch_emperor.get() and self.var_patch_sun.get():
+            self.var_patch_sun.set(False)
+            self._status_label.configure(text="Day/Night by sun was turned off because it requires Emperor Restore (Patch B).")
+
+    def _build_sun_controls(self, card: ctk.CTkFrame) -> None:
+        box = ctk.CTkFrame(card, fg_color="transparent")
+        box.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="ew")
+        ctk.CTkLabel(box, text="Place:").grid(row=0, column=0, sticky="w")
+        ctk.CTkOptionMenu(
+            box, values=[p.name for p in PLACES], variable=self.var_sun_place, width=300,
+            command=lambda _v: self._on_sun_place(),
+        ).grid(row=0, column=1, columnspan=5, padx=(6, 0), sticky="w")
+        fields = (("Latitude", self.var_sun_lat), ("Longitude", self.var_sun_lon), ("UTC offset (winter)", self.var_sun_utc))
+        for i, (label, var) in enumerate(fields):
+            ctk.CTkLabel(box, text=label + ":").grid(row=1, column=2 * i, sticky="w", pady=(6, 0))
+            e = ctk.CTkEntry(box, textvariable=var, width=80)
+            e.grid(row=1, column=2 * i + 1, padx=(6, 12), sticky="w", pady=(6, 0))
+            e.bind("<KeyRelease>", lambda _e: self._update_sun_preview())
+        ctk.CTkLabel(box, text="Summer time:").grid(row=2, column=0, sticky="w", pady=(6, 0))
+        ctk.CTkOptionMenu(
+            box, values=[v[0] for v in DST_RULES.values()], variable=self.var_sun_dst, width=300,
+            command=lambda _v: self._update_sun_preview(),
+        ).grid(row=2, column=1, columnspan=5, padx=(6, 0), sticky="w", pady=(6, 0))
+        ctk.CTkCheckBox(
+            box, text="I set the car clock to summer time in summer (by hand or via the phone)",
+            variable=self.var_sun_clock_dst, command=self._update_sun_preview,
+        ).grid(row=3, column=0, columnspan=6, sticky="w", pady=(6, 0))
+        self._sun_preview = ctk.CTkLabel(box, text="", font=ctk.CTkFont(size=11), text_color=MUTED_FG,
+                                         wraplength=640, justify="left")
+        self._sun_preview.grid(row=4, column=0, columnspan=6, sticky="w", pady=(6, 0))
+        self._update_sun_preview()
+
+    def _on_sun_place(self) -> None:
+        p = place_by_name(self.var_sun_place.get())
+        self.var_sun_lat.set(f"{p.lat:.2f}")
+        self.var_sun_lon.set(f"{p.lon:.2f}")
+        self.var_sun_utc.set(_fmt_offset(p.utc_offset_min))
+        self.var_sun_dst.set(DST_RULES[p.dst][0])
+        self._update_sun_preview()
+
+    def _sun_config(self) -> SunConfig:
+        """SunConfig from the fields; raises PatchError with a readable message."""
+        try:
+            lat = float(self.var_sun_lat.get().replace(",", "."))
+            lon = float(self.var_sun_lon.get().replace(",", "."))
+            off = _parse_offset(self.var_sun_utc.get())
+        except ValueError as e:
+            raise PatchError(f"Check latitude, longitude and UTC offset (e.g. 52.52, 13.40, +1 or +5:30): {e}") from None
+        dst = next(k for k, v in DST_RULES.items() if v[0] == self.var_sun_dst.get())
+        name = self.var_sun_place.get()
+        p = place_by_name(name)
+        if (round(lat, 2), round(lon, 2), off, dst) != (round(p.lat, 2), round(p.lon, 2), p.utc_offset_min, p.dst):
+            name = "Custom location"
+        cfg = SunConfig(name, lat, lon, off, dst, self.var_sun_clock_dst.get())
+        cfg.validate()
+        return cfg
+
+    def _update_sun_preview(self) -> None:
+        try:
+            cfg = self._sun_config()
+            text = "Switch times (local clock): " + table_summary(cfg.table())
+        except PatchError as e:
+            text = str(e)
+        self._sun_preview.configure(text=text)
+
+    def _on_sun_toggled(self) -> None:
+        if self.var_patch_sun.get() and not self.var_patch_emperor.get():
+            self.var_patch_emperor.set(True)
+            self._status_label.configure(text="Emperor Restore (Patch B) was enabled automatically because Day/Night by sun depends on it.")
 
     def _on_daynight_toggled(self) -> None:
         if self.var_patch_daynight.get() and not self.var_patch_emperor.get():
@@ -920,6 +1037,14 @@ class X3PatcherApp(ctk.CTk):
         if usb is None:
             return
 
+        sun_cfg: Optional[SunConfig] = None
+        if self.var_patch_sun.get():
+            try:
+                sun_cfg = self._sun_config()
+            except PatchError as e:
+                messagebox.showwarning("Day / Night by Sunrise & Sunset", str(e))
+                return
+
         sel = PatchSelection(
             emperor_restore=self.var_patch_emperor.get(),
             daynight_ill=self.var_patch_daynight.get(),
@@ -929,6 +1054,8 @@ class X3PatcherApp(ctk.CTk):
             reskin_settings=self.var_patch_reskin_settings.get(),
             reskin_highlight=self.var_patch_reskin_highlight.get(),
             reskin_home=self.var_patch_reskin_home.get(),
+            daynight_sun=self.var_patch_sun.get(),
+            sun=sun_cfg,
         )
         if not sel.needs_libinfomodule and not sel.wifi40 and not sel.needs_reskin:
             # Diagnostics-only stick!
