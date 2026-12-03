@@ -13,14 +13,13 @@ import zlib
 from dataclasses import dataclass
 from typing import Optional
 
-from .reskin_engine import PNG_SIG, _chunks, _png_chunk
+from .reskin_engine import DEFAULT_ACCENT, PNG_SIG, THEME_COLOURS, ReskinError, _chunks, _png_chunk, normalize_accent
 
 WIDTH, HEIGHT = 1024, 600
 NVM_DIR = "/media/flash/nvm/wallpaper"
 STOCK_PATH = ":/wallpaper/wallpaper/wallpaper_{n}.jpg"   # slot n = 1..5, 37 characters
 MAX_FILE = 3 * 1024 * 1024
 CHARCOAL = (0x1E, 0x1E, 0x20)
-AMBER = (0xFF, 0xA0, 0x00)
 _BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
 
 
@@ -79,24 +78,34 @@ def design_charcoal() -> bytes:
     return _render(shade)
 
 
-def design_amber_horizon() -> bytes:
-    """The charcoal vignette with a faint warm amber glow rising from the bottom edge."""
+def design_horizon(accent: str = DEFAULT_ACCENT) -> bytes:
+    """The charcoal vignette with a faint glow of the theme colour rising from the bottom edge."""
+    glow = tuple(int(accent[i : i + 2], 16) for i in (0, 2, 4))
+
     def shade(x, y):
         k = 1 - 0.38 * _vignette(x, y)
         dx = (x - WIDTH / 2) / 620
         dy = (HEIGHT + 40 - y) / 230
         g = 0.20 * math.exp(-(dx * dx + dy * dy))
-        return tuple(c * k * (1 - g) + a * g for c, a in zip(CHARCOAL, AMBER))
+        return tuple(c * k * (1 - g) + a * g for c, a in zip(CHARCOAL, glow))
     return _render(shade)
 
 
 DESIGNS = {
-    "Charcoal": design_charcoal,
-    "Amber horizon": design_amber_horizon,
+    "Charcoal": lambda accent: design_charcoal(),
+    "Horizon": design_horizon,
 }
-# picker slots the patch replaces by default: 3 (pastel gradient) and 4 (colour bokeh) clash with amber;
+# picker slots the patch replaces by default: 3 (pastel gradient) and 4 (colour bokeh) clash with the theme;
 # 1 (blue feather), 2 (car outline) and 5 (dark wave) are already dark and stay stock.
-DEFAULT_SLOTS = {3: "Charcoal", 4: "Amber horizon"}
+DEFAULT_SLOTS = {3: "Charcoal", 4: "Horizon"}
+
+
+def design_label(design: str, accent: str = DEFAULT_ACCENT) -> str:
+    """'Charcoal', 'Amber horizon', 'Teal horizon', '#123abc horizon'."""
+    if design != "Horizon":
+        return design
+    name = next((n for n, c in THEME_COLOURS.items() if c == accent), f"#{accent}")
+    return f"{name} horizon"
 
 
 def image_size(data: bytes) -> tuple[str, int, int]:
@@ -142,16 +151,20 @@ def own_picture(slot: int, data: bytes, label: str = "Own picture") -> Wallpaper
     return Wallpaper(slot, label, data, ext)
 
 
-def designed(slot: int, design: str) -> Wallpaper:
+def designed(slot: int, design: str, accent: str = DEFAULT_ACCENT) -> Wallpaper:
     if design not in DESIGNS:
         raise WallpaperError(f"unknown design {design!r}")
-    return Wallpaper(slot, design, DESIGNS[design](), "png")
+    try:
+        accent = normalize_accent(accent)
+    except ReskinError as e:
+        raise WallpaperError(str(e)) from e
+    return Wallpaper(slot, design_label(design, accent), DESIGNS[design](accent), "png")
 
 
-def default_set(own: Optional[bytes] = None) -> tuple[Wallpaper, ...]:
-    """Slot 3 Charcoal, slot 4 Amber horizon, or the owner's picture in slot 4 when given."""
-    walls = [designed(3, DEFAULT_SLOTS[3])]
-    walls.append(own_picture(4, own) if own is not None else designed(4, DEFAULT_SLOTS[4]))
+def default_set(own: Optional[bytes] = None, accent: str = DEFAULT_ACCENT) -> tuple[Wallpaper, ...]:
+    """Slot 3 Charcoal, slot 4 a horizon glow in the theme colour, or the owner's picture in slot 4 when given."""
+    walls = [designed(3, DEFAULT_SLOTS[3], accent)]
+    walls.append(own_picture(4, own) if own is not None else designed(4, DEFAULT_SLOTS[4], accent))
     return tuple(walls)
 
 

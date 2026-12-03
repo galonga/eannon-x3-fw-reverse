@@ -59,6 +59,18 @@ class TestDesigns(unittest.TestCase):
         self.assertGreater(r, b + 20)                                 # warm at the bottom
         self.assertLessEqual(max(px(a, 512, 40)), 0x22)              # charcoal at the top
 
+    def test_horizon_follows_the_theme_colour(self) -> None:
+        teal = W.default_set(accent="Teal")
+        self.assertEqual(teal[0].data, self.walls[0].data)            # charcoal has no colour
+        self.assertEqual(teal[1].label, "Teal horizon")
+        self.assertEqual(W.designed(4, "Horizon", "#80C0FF").label, "#80c0ff horizon")
+        _w, _h, ch, rows = R.png_decode(teal[1].data)
+        r, g, b = rows[598][ch * 512 : ch * 512 + 3]
+        self.assertGreater(g, r + 20)                                 # teal at the bottom, not warm
+        self.assertGreater(b, r + 20)
+        with self.assertRaises(W.WallpaperError):
+            W.default_set(accent="202020")                            # too dark
+
     def test_own_picture_checks(self) -> None:
         self.assertEqual(W.own_picture(4, _jpeg_header(1024, 600)).ext, "jpg")
         self.assertEqual(W.own_picture(4, _jpeg_header(1024, 600, 0xC2)).ext, "jpg")   # progressive

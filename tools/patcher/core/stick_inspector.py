@@ -135,7 +135,7 @@ class StickStatus:
 
         if self.reskin_log_tail:
             if self.reskin_aborts:
-                lines.append(f"Amber theme (reskin): ABORTED — {self.reskin_aborts[-1]}")
+                lines.append(f"Colour theme (reskin): ABORTED — {self.reskin_aborts[-1]}")
             else:
                 parts = []
                 for name, md5 in sorted(self.reskin_nvm.items()):
@@ -146,12 +146,12 @@ class StickStatus:
                         parts.append(f"{short} installed, waiting for a cold reboot")
                     else:
                         parts.append(f"{short} stock")
-                lines.append("Amber theme (reskin): " + ("; ".join(parts) if parts else "no status yet") + ".")
+                lines.append("Colour theme (reskin): " + ("; ".join(parts) if parts else "no status yet") + ".")
         else:
-            lines.append("Amber theme (reskin): no car log yet.")
+            lines.append("Colour theme (reskin): no car log yet.")
         if self.reskin_stock_paths:
             lines.append(
-                f"Stock UI libraries for the amber theme on stick: {len(self.reskin_stock_paths)} of "
+                f"Stock UI libraries for the colour theme on stick: {len(self.reskin_stock_paths)} of "
                 f"{len(ALL_STOCK_PATHS)} verified."
             )
         if self.reskin_home_plugin:
@@ -241,7 +241,7 @@ def inspect_usb_stick(usb_root: str | os.PathLike[str]) -> StickStatus:
             elif any(k in line for k in ("apply: OK", "apply: pending", "undo:", "auto-undo:", "check: AP is up")):
                 st.wifi40_last_result = line.strip()
 
-    # 4. Parse reskin/ (amber theme): stock dumps, mode, log
+    # 4. Parse reskin/ (colour theme): stock dumps, mode, log
     for name, rel in ALL_STOCK_PATHS.items():
         p = root / "reskin" / "stock" / Path(rel).name
         if p.is_file() and hashlib.md5(p.read_bytes()).hexdigest() == RESKIN_STOCK_MD5[name]:

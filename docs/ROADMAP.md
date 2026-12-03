@@ -47,6 +47,8 @@
 > **Update (2026-12-03, FINDINGS 25):** the full set is on the unit and loaded from nvm: home icons + clock (`73de3727`), wallpapers
 > (`de39b05d`, no patch C), `libapis` (shuffle + filter + DPS) and the EQ pair. Owner: wallpaper and icons work. `set eq failed` at boot
 > went from 8 to 0 (filter fix works). Still to check: shuffle (listen), EQ User curve (edit User, pick a preset, restart), sun switch.
+> **Update (2026-12-03, patcher v1.10.0):** the theme colour is chosen when the stick is made (presets or any `rrggbb`;
+> amber stays the default and builds byte-identical). Other colours are host-tested only (`ui-resources.md`, "Theme colour").
 > HT40 for the Wi-Fi AP has been installed and working since 2026-10-25 (FINDINGS 12); the section below is kept for reference.
 
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.

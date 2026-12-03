@@ -10,7 +10,8 @@ for the same zlib build. Never modifies its input.
            [--comeqviews <stock libcomeqviews.so.1.0.0> --comdspviews <stock libcomdspviews.so.1.0.0>]
       Stages md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
       Pass '-' for a library to skip its stage. --comviews/--homelauncher add the home icon
-      stage (22 white home tiles shadowed in amber through libcomviews; libhomelauncher is only read).
+      stage (22 white home tiles shadowed in the accent through libcomviews; libhomelauncher is only read).
+      --accent: RRGGBB (default ffa000) or a preset name (Amber Orange Red Green Teal Blue Violet White).
       --clock adds the home clock digits, --no-icons leaves the tiles out.
       --apis builds libapis.so.1 (core/apis.py): the random-shuffle fix unless --no-shuffle, plus
       --dps-off / --filter-off. --comeqviews/--comdspviews add the EQ User curve fix (core/eq_user.py).
@@ -76,7 +77,7 @@ def cmd_recolor(argv):
     o = opts_of(argv[2:])
     skip = tuple(int(x, 0) for x in o.get('--skip', '').split(',') if x)
     data = open(src, 'rb').read()
-    new, report = E.recolor_library(data, o.get('--accent', E.DEFAULT_ACCENT), skip)
+    new, report = E.recolor_library(data, E.normalize_accent(o.get('--accent', E.DEFAULT_ACCENT)), skip)
     open(dst, 'wb').write(new)
     if o.get('--dump'):
         os.makedirs(o['--dump'], exist_ok=True)

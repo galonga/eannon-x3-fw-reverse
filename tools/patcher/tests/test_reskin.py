@@ -1,4 +1,4 @@
-"""Tests for the amber reskin: pure-Python PNG engine, USB stick writer/inspector, reskin.sh."""
+"""Tests for the colour reskin (amber by default): pure-Python PNG engine, USB stick writer/inspector, reskin.sh."""
 from __future__ import annotations
 
 import hashlib
@@ -16,7 +16,7 @@ from unittest import mock
 
 from tools.patcher.core import rcc
 from tools.patcher.core import reskin_engine as E
-from tools.patcher.core.patch_engine import PatchSelection
+from tools.patcher.core.patch_engine import PatchError, PatchSelection
 from tools.patcher.core.resources import reskin_script
 from tools.patcher.core.squashfs import load_spapp_files
 from tools.patcher.core.stick_inspector import inspect_usb_stick
@@ -95,13 +95,13 @@ class TestReskinEngine(unittest.TestCase):
 
     def test_amber_solid_keeps_alpha(self) -> None:
         px = [(255, 255, 255, a) for a in (0, 64, 255, 128)] * 4
-        out = E.amber_solid(_png(4, 4, px))
+        out = E.tint_solid(_png(4, 4, px))
         self.assertTrue(E.png_well_formed(out))
         w, h, ch, rows = E.png_decode(out)              # tiny image: RGBA is smaller than a palette
         got = [tuple(r[x : x + 4]) for r in rows for x in range(0, len(r), 4)]
         self.assertEqual(got, [(255, 160, 0, a) if a else (0, 0, 0, 0) for *_c, a in px])
         with self.assertRaises(E.ReskinError):
-            E.amber_solid(_png(2, 2, [BLUE] * 4))         # only white artwork is tinted
+            E.tint_solid(_png(2, 2, [BLUE] * 4))         # only white artwork is tinted
 
     def test_movs_patch_and_guards(self) -> None:
         d = _fake_comwidgets()
@@ -163,7 +163,7 @@ class TestReskinUsbWriter(_FakeStock):
 
             # A non-reskin install clears the payload and leaves reskin in status mode
             wr = prepare_install_stick(root, PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False, wifi40=True))
-            self.assertIn("Amber theme / audio fixes: not changed on the unit (use Undo to remove them)", wr.summary_lines)
+            self.assertIn("Colour theme / audio fixes: not changed on the unit (use Undo to remove them)", wr.summary_lines)
             self.assertFalse((pdir / E.SETUPVIEWS).exists())
             self.assertEqual((root / "reskin" / "mode").read_bytes(), b"status\n")
 
@@ -184,6 +184,55 @@ class TestReskinUsbWriter(_FakeStock):
             sel = PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False, reskin_highlight=True)
             with self.assertRaises(UsbWriteError):
                 prepare_install_stick(td, sel, reskin_stock={E.SETUPVIEWS: self.sv})
+
+
+class TestThemeColour(_FakeStock):
+    def test_normalize_accent(self) -> None:
+        self.assertEqual(E.normalize_accent("Amber"), E.DEFAULT_ACCENT)
+        self.assertEqual(E.normalize_accent(" teal "), "00bfa5")
+        self.assertEqual(E.normalize_accent("#E53935"), "e53935")
+        for bad in ("", "fff", "#12345g", "Pink", "203040"):          # last: too dark to read
+            with self.assertRaises(E.ReskinError):
+                E.normalize_accent(bad)
+        with self.assertRaises(PatchError):
+            PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False, theme_accent="102030").validate()
+
+    def test_saturated_accent_keeps_brightness_pale_one_turns_grey(self) -> None:
+        h, s, _v = E.accent_hsv("ffa000")
+        self.assertEqual(s, 1.0)
+        for px in ((0, 153, 255), (65, 212, 235), (40, 90, 160)):
+            self.assertEqual(E.recolor_pixel(*px, h), E.recolor_pixel(*px, h, s))   # amber: unchanged formula
+        wh, ws, _wv = E.accent_hsv("e0e0e0")
+        r, g, b = E.recolor_pixel(65, 212, 235, wh, ws)
+        self.assertTrue(abs(r - g) <= 1 and abs(g - b) <= 1)          # grey
+        self.assertLess(r, 200)                                       # darker, so a white glyph stays readable
+
+    def test_compact_glyph_is_indexed_and_smaller(self) -> None:
+        rnd = random.Random(3)
+        px = [(255, 255, 255, 38 if rnd.random() < 0.6 else 255) for _ in range(32 * 32)]
+        icon = _png(32, 32, px)
+        rgba, small = E.tint_glyph(icon, "00bfa5"), E.tint_glyph(icon, "00bfa5", compact=True)
+        self.assertEqual(rgba[25], 6)                                 # IHDR colour type: RGBA
+        self.assertEqual(small[25], 3)                                # indexed
+        self.assertLess(len(small), len(rgba))
+        self.assertTrue(E.png_well_formed(small))
+
+    def test_stick_uses_the_chosen_colour(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sel = PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False,
+                                 reskin_settings=True, reskin_highlight=True, theme_accent="#E53935")
+            wr = prepare_install_stick(root, sel, reskin_stock=self.stock)
+            pdir = root / "reskin" / "payload"
+            cw = (pdir / E.COMWIDGETS).read_bytes()
+            self.assertEqual(cw[E.HIGHLIGHT_OFF : E.HIGHLIGHT_OFF + 6], bytes([0xE5, 0x21, 0x39, 0x22, 0x35, 0x23]))
+            self.assertTrue((pdir / "BUILD.txt").read_text().startswith("accent  #e53935\n"))
+            self.assertTrue(any("#e53935" in line for line in wr.summary_lines))
+            sv = (pdir / E.SETUPVIEWS).read_bytes()
+            off = E.rcc_png_entries(sv)[0]
+            r, g, b = E.png_decode(sv[off[0] : off[0] + off[1]])[3][0][:3]
+            self.assertGreater(r, g + 60)                             # red, not blue or amber
+            self.assertLess(b, 100)
 
 
 class TestReskinInspector(unittest.TestCase):
@@ -435,6 +484,12 @@ class TestReskinRealFirmware(unittest.TestCase):
         for name in E.HOME_CLOCK:
             self.assertTrue(E.png_well_formed(got[E.HOME_ICON_DIR + name].data))
         self.assertEqual(E.stock_needed(False, False, False, True), [E.COMVIEWS, E.HOMELAUNCHER])
+
+        # other colours compress worse: the RGBA set does not fit, the indexed fallback does (same pixel count)
+        teal = E.build_reskin(stock, settings=False, home=True, clock=True, accent="Teal")
+        self.assertEqual(teal.summary[E.COMVIEWS].get("indexed-icons"), 1)
+        self.assertNotIn("indexed-icons", both.summary[E.COMVIEWS])
+        self.assertEqual(len(all_files(teal.files[E.COMVIEWS])), len(got))
 
 
 class TestRcc(unittest.TestCase):

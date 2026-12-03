@@ -2,6 +2,7 @@
  "name": "reskin-amber: amber accent for Settings and list highlights (first UI reskin stage)",
  "docs": "docs/FINDINGS.md section 19, docs/discoveries/ui-resources.md",
  "firmware": "X3_20250718",
+ "accent": "#ffa000 here; since patcher v1.10.0 any RRGGBB (or a preset name) via --accent / the patcher's Theme colour. Saturation of recoloured pixels scales with the accent's, brightness by 0.55 + 0.45 * saturation (both unchanged for amber); home icons fall back to indexed PNGs (same pixels) when the RGBA set does not fit libcomviews. The md5s below are amber's; other colours give other md5s, checked via the .md5 sidecar.",
  "files": [
   {
    "lib": "libsetupviews.so.1 (stock /application/lib/libsetupviews.so.1.0.0)",

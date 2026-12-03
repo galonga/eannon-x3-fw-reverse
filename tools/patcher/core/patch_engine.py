@@ -20,6 +20,7 @@ from typing import Optional
 
 from . import sun_cave
 from .firmware import FirmwareProfile, lookup_firmware, supported_firmware_summary
+from .reskin_engine import DEFAULT_ACCENT, ReskinError, normalize_accent
 from .resources import tables_final_path
 from .sun import DST_RULES, build_table, table_summary
 from .wallpaper import STOCK_PATH, Wallpaper, WallpaperError, validate as validate_wallpapers
@@ -45,10 +46,11 @@ class PatchSelection:
     ui_strings: bool = True        # Language string fixes (tables_final.json)
     wifi40: bool = False           # HT40 Wi-Fi AP (softap.conf, no libinfomodule change)
     diag_extras: bool = False      # Optional extras.flag for deeper hardware/UART diagnostics
-    reskin_settings: bool = False  # Amber Settings images (libsetupviews nvm override, experimental)
-    reskin_highlight: bool = False # Amber list highlight (libcomwidgets nvm override, experimental)
-    reskin_home: bool = False      # Amber home icons (libcomviews resource shadow, experimental)
-    reskin_clock: bool = False     # Amber home clock digits (same libcomviews, experimental)
+    reskin_settings: bool = False  # Theme-coloured Settings images (libsetupviews nvm override, experimental)
+    reskin_highlight: bool = False # Theme-coloured list highlight (libcomwidgets nvm override, experimental)
+    reskin_home: bool = False      # Theme-coloured home icons (libcomviews resource shadow, experimental)
+    reskin_clock: bool = False     # Theme-coloured home clock digits (same libcomviews, experimental)
+    theme_accent: str = DEFAULT_ACCENT  # RRGGBB for the four theme stages (wallpapers carry their own colour)
     random_shuffle: bool = False   # Random shuffle play (libapis nvm override via reskin.sh, experimental)
     eq_user_curve: bool = False    # EQ User curve survives presets (libcomeqviews + libcomdspviews, experimental)
     filter_off: bool = False       # HPF/LPF off sent as 'through' (libapis, experimental)
@@ -80,6 +82,10 @@ class PatchSelection:
                 validate_wallpapers(self.wallpapers)
             except WallpaperError as e:
                 raise PatchError(f"Wallpaper: {e}") from e
+        try:
+            normalize_accent(self.theme_accent)
+        except ReskinError as e:
+            raise PatchError(str(e)) from e
 
 
 @dataclass(frozen=True)

@@ -140,3 +140,17 @@ All geometry is immediate constants in code. *decompiler*
   before the library, removes files a newer payload lacks, and deletes the folder on uninstall.
 - After install: Settings → Wallpaper, pick slot 3 or 4.
 
+
+## Theme colour chosen per stick (2026-12-03, patcher v1.10.0, host-tested only)
+- One accent for all theme stages and the wallpaper glow (`PatchSelection.theme_accent`, GUI row "Theme colour",
+  `tools/reskin.py --accent`): presets Amber `ffa000` (default, the one on the unit), Orange `ff6d00`, Red `e53935`,
+  Green `43a047`, Teal `00bfa5`, Blue `2979ff`, Violet `9c6ade`, White `e0e0e0`, or any `rrggbb` with HSV value >= 0.45.
+- Settings images: hue from the accent as before; saturation times the accent's, brightness times
+  `0.55 + 0.45 * saturation`, so White gives mid-grey buttons whose white glyphs stay readable. Both factors are 1 for amber.
+- Home icons: other hues compress worse than amber; with icons + clock the RGBA set no longer fits libcomviews' three
+  roots (Teal, Red: "no room"). The shadow then uses indexed PNGs for the glyph tiles (exact palette, <= 221 colours,
+  ~7 KB smaller in total). Amber still fits as RGBA, so its build stays `73de3727…`.
+- Amber builds are byte-identical to v1.9.1 (`a8a4c10f…`, `82da33e0…`, `73de3727…`, wallpapers `7ece58c3…` / `bed992e3…`),
+  checked against the stock libraries in `fw/fs`. All eight presets and `80c0ff` build with no "too-big" image.
+- The stick scripts need no change: they accept any build through its `.md5` sidecar.
+- **Not verified:** any colour other than amber on the unit.

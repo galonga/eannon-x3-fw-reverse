@@ -100,6 +100,8 @@ The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and wri
 | `libcomeqviews.so.1` (EQ User curve, v1.9.0+) | `8e716bc40c99b5516faf4532d9758668` | `785465922b4f8f09a923ca53893ae00d` |
 | `libcomdspviews.so.1` (EQ User curve, v1.9.0+) | `12a364db02859b1e72df7e68b617fea6` | `acd5c007b1ec6c3203a3b0520e2bd673` |
 
+The md5s above are for the default accent `#ffa000`. Another theme colour (`--accent`, or the patcher's "Theme colour") gives
+other md5s; the stick accepts them through the `.md5` sidecar like any build, and `BUILD.txt` records the colour.
 The `libsetupviews` md5 depends on the zlib build (CPython on Windows may ship zlib-ng): the stick checks the `.md5`
 sidecar written with each build, and an image that would not fit its slot stays stock. `libcomwidgets` is the same everywhere.
 

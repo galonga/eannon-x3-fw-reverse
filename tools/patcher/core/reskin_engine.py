@@ -1,4 +1,4 @@
-"""Pure-Python amber reskin for Eanon X3 UI libraries (no Pillow, no external tools).
+"""Pure-Python colour reskin (amber by default) for Eanon X3 UI libraries (no Pillow, no external tools).
 
 The X3 UI libraries embed their images as uncompressed Qt rcc entries: a 4-byte big-endian
 length followed by the raw PNG. This module recolours those PNGs in place (bright blue/cyan ->
@@ -8,7 +8,7 @@ Stages (docs/discoveries/ui-resources.md, patches/reskin-amber.json):
   - libsetupviews.so.1: Settings images (39 of 97 PNGs change; colour swatches skipped)
   - libcomwidgets.so.1: list highlight colour, 3 immediates in styleDelegate::paint
   - libcomviews.so.1: home icon shadows. The home plugin (libhomelauncher) is loaded by full path,
-    so it can't be overridden from nvm. Instead its icon paths are added, with amber glyphs, to the
+    so it can't be overridden from nvm. Instead its icon paths are added, with glyphs in the theme colour, to the
     springframe rcc root in libcomviews, which Launcher loads (and registers) first; Qt serves a
     path from the first root that has it. See rcc.py.
 
@@ -58,6 +58,18 @@ STOCK_MD5 = {
     COMDSPVIEWS: _eq.COMDSP.stock_md5,
 }
 DEFAULT_ACCENT = "ffa000"
+# theme colours offered by the patcher (any RRGGBB works; amber is the tested one)
+THEME_COLOURS = {
+    "Amber": "ffa000",
+    "Orange": "ff6d00",
+    "Red": "e53935",
+    "Green": "43a047",
+    "Teal": "00bfa5",
+    "Blue": "2979ff",
+    "Violet": "9c6ade",
+    "White": "e0e0e0",
+}
+MIN_ACCENT_V = 0.45                  # darker accents are unreadable on the dark panels and list rows
 # PNGs that show a real colour (key-light swatches blue/cyan, colour wheel): never recolour
 SETUPVIEWS_SKIP = (0x58B77, 0x68822, 0x63D42)
 # styleDelegate::paint: movs r1,#0x41; movs r2,#0xd4; movs r3,#0xeb (list highlight #41d4eb)
@@ -289,13 +301,15 @@ def _smooth(a: float, b: float, x: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def recolor_pixel(r: int, g: int, b: int, acc_h: float) -> Optional[tuple[int, int, int]]:
+def recolor_pixel(r: int, g: int, b: int, acc_h: float, acc_s: float = 1.0) -> Optional[tuple[int, int, int]]:
     h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
     if s < MIN_SAT or not (BLUE_HUE[0] <= h <= BLUE_HUE[1]):
         return None
     k = _smooth(MIN_SAT, MIN_SAT + 0.12, s)
     w = _smooth(DARK, BRIGHT, v)
-    ar, ag, ab = colorsys.hsv_to_rgb(acc_h, s, v)
+    # a pale accent gives pale pixels, and darker ones so white glyphs on them stay readable (white: mid grey);
+    # a fully saturated accent (amber) keeps saturation and brightness as they are
+    ar, ag, ab = colorsys.hsv_to_rgb(acc_h, s * acc_s, v * (0.55 + 0.45 * acc_s))
     lum = 0.299 * r + 0.587 * g + 0.114 * b
     nr = w * ar * 255 + (1 - w) * lum
     ng = w * ag * 255 + (1 - w) * lum
@@ -304,13 +318,23 @@ def recolor_pixel(r: int, g: int, b: int, acc_h: float) -> Optional[tuple[int, i
     return out if out != (r, g, b) else None
 
 
-def accent_hue(accent: str) -> float:
+def normalize_accent(accent: str) -> str:
+    """'#FFA000' / 'ffa000' / a THEME_COLOURS name -> 'ffa000'; ReskinError if not RRGGBB or too dark."""
+    a = THEME_COLOURS.get(accent.strip().title(), accent.strip().lstrip("#").lower())
+    if not re.fullmatch(r"[0-9a-f]{6}", a):
+        raise ReskinError(f"Theme colour must be RRGGBB hex (e.g. ffa000) or one of {', '.join(THEME_COLOURS)}, got {accent!r}")
+    if accent_hsv(a)[2] < MIN_ACCENT_V:
+        raise ReskinError(f"Theme colour #{a} is too dark to read on the dark screens; pick a brighter one")
+    return a
+
+
+def accent_hsv(accent: str) -> tuple[float, float, float]:
     if not re.fullmatch(r"[0-9a-fA-F]{6}", accent):
         raise ReskinError(f"Accent must be RRGGBB hex, got {accent!r}")
-    return colorsys.rgb_to_hsv(*(int(accent[i : i + 2], 16) / 255 for i in (0, 2, 4)))[0]
+    return colorsys.rgb_to_hsv(*(int(accent[i : i + 2], 16) / 255 for i in (0, 2, 4)))
 
 
-def recolor_png(png: bytes, limit: int, acc_h: float) -> tuple[Optional[bytes], int, str]:
+def recolor_png(png: bytes, limit: int, acc_h: float, acc_s: float = 1.0) -> tuple[Optional[bytes], int, str]:
     """Return (new PNG or None, pixels changed, how). `how` is unchanged/unsupported/lossless/palette*/too-big."""
     dec = png_decode(png)
     if dec is None:
@@ -321,7 +345,7 @@ def recolor_png(png: bytes, limit: int, acc_h: float) -> tuple[Optional[bytes], 
         for x in range(0, len(row), ch):
             if ch == 4 and row[x + 3] == 0:
                 continue
-            n = recolor_pixel(row[x], row[x + 1], row[x + 2], acc_h)
+            n = recolor_pixel(row[x], row[x + 1], row[x + 2], acc_h, acc_s)
             if n:
                 row[x], row[x + 1], row[x + 2] = n
                 changed += 1
@@ -350,7 +374,7 @@ def recolor_png(png: bytes, limit: int, acc_h: float) -> tuple[Optional[bytes], 
 
 def recolor_library(data: bytes, accent: str = DEFAULT_ACCENT, skip: tuple[int, ...] = ()) -> tuple[bytes, list[dict]]:
     """Recolour every embedded PNG in place. Returns (new bytes, per-image report)."""
-    acc_h = accent_hue(accent)
+    acc_h, acc_s, _v = accent_hsv(accent)
     d = bytearray(data)
     report = []
     before = rcc_png_entries(data)
@@ -359,7 +383,7 @@ def recolor_library(data: bytes, accent: str = DEFAULT_ACCENT, skip: tuple[int, 
         if s in skip:
             rec["result"] = "skipped"
         else:
-            new, changed, how = recolor_png(bytes(data[s : s + n]), n, acc_h)
+            new, changed, how = recolor_png(bytes(data[s : s + n]), n, acc_h, acc_s)
             rec.update(result=how, pixels_changed=changed)
             if new is not None:
                 d[s - 4 : s] = len(new).to_bytes(4, "big")
@@ -392,9 +416,9 @@ def patch_movs_rgb(data: bytes, off: int, rgb: str, expect_old: Optional[str] = 
 
 
 # ------------------------------------------------------------------ home icon shadows
-def amber_glyph(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
+def tint_glyph(png: bytes, accent: str = DEFAULT_ACCENT, compact: bool = False) -> bytes:
     """Home icons are white with alpha: a ~15 % disc and a strong glyph. Tint by alpha, so the
-    glyph becomes the accent and the disc stays as it is."""
+    glyph becomes the accent and the disc stays as it is. compact: indexed PNG (same pixels) when smaller."""
     dec = png_decode(png)
     if dec is None or dec[2] != 4:
         raise ReskinError("home icon is not an 8-bit RGBA PNG")
@@ -411,10 +435,18 @@ def amber_glyph(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
             if t:
                 for c in range(3):
                     r[x + c] = round(r[x + c] * (1 - t) + acc[c] * t)
-    return _encode(w, h, 6, [bytes(r) for r in rows], 4)
+    rgba = _encode(w, h, 6, [bytes(r) for r in rows], 4)
+    if compact:
+        px = [tuple(r[x : x + 4]) for r in rows for x in range(0, len(r), 4)]
+        pal = sorted(set(px))
+        if len(pal) <= 256:
+            p = _encode_palette(w, h, px, pal)
+            if len(p) < len(rgba):
+                return p
+    return rgba
 
 
-def amber_solid(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
+def tint_solid(png: bytes, accent: str = DEFAULT_ACCENT) -> bytes:
     """White-on-transparent artwork (the clock digits): every visible pixel becomes the accent,
     alpha is kept. Palette-encoded when that is smaller (few alpha steps)."""
     dec = png_decode(png)
@@ -515,7 +547,7 @@ def _fits_fully_reencoded(root: rcc.RccRoot, cands: list, add: dict) -> bool:
 
 def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ...] = HOME_TEST_ICONS,
                       accent: str = DEFAULT_ACCENT) -> tuple[bytes, dict]:
-    """Add amber copies of the given home icons to libcomviews' resource roots, in place.
+    """Add accent-tinted copies of the given home icons to libcomviews' resource roots, in place.
 
     Icons go to springframe first, then dialogimages, then tipswidget (Qt looks a path up in every
     registered root, so any root of a library that registers before the home plugin will do).
@@ -527,29 +559,44 @@ def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ..
     if any(a_end > b_start for (_a, a_end), (b_start, _b) in zip(spans, spans[1:])):
         raise ReskinError("libcomviews resource regions overlap")
     existing = set().union(*(rcc.files(r.top) for *_x, r in roots))
-    amber = {}
     for icon in icons:
         path = HOME_ICON_DIR + icon
         if path not in home:
             raise ReskinError(f"{path} is not in libhomelauncher")
         if path in existing:
             raise ReskinError(f"{path} already exists in libcomviews")
-        tint = amber_solid if icon.startswith("time/") else amber_glyph
-        amber[path] = tint(home[path].data, accent)
-
-    # assign icons to roots in order, each to the first root that can still take it
     cands = {name: _lossless_candidates(rcc.files(r.top)) for name, _t, _a, r in roots}
-    assigned: dict[str, dict] = {name: {} for name, *_x in roots}
-    for path, data in amber.items():
-        for name, _t, _a, r in roots:
-            if _fits_fully_reencoded(r, cands[name], {**assigned[name], path: data}):
-                assigned[name][path] = data
-                break
-        else:
-            raise ReskinError(f"no room left in libcomviews for {path}")
+
+    def tint_all(compact: bool) -> dict:
+        return {HOME_ICON_DIR + icon: tint_solid(home[HOME_ICON_DIR + icon].data, accent) if icon.startswith("time/")
+                else tint_glyph(home[HOME_ICON_DIR + icon].data, accent, compact) for icon in icons}
+
+    def assign(tinted: dict) -> Optional[dict]:
+        """Icons to roots in order, each to the first root that can still take it; None if one fits nowhere."""
+        assigned: dict[str, dict] = {name: {} for name, *_x in roots}
+        for path, data in tinted.items():
+            for name, _t, _a, r in roots:
+                if _fits_fully_reencoded(r, cands[name], {**assigned[name], path: data}):
+                    assigned[name][path] = data
+                    break
+            else:
+                return None
+        return assigned
+
+    # RGBA glyphs first (the amber build tested on the unit); some colours compress worse and only fit
+    # as indexed PNGs (same pixels, as the clock digits and libsetupviews already use)
+    compact = False
+    tinted = tint_all(compact)
+    assigned = assign(tinted)
+    if assigned is None:
+        compact = True
+        tinted = tint_all(compact)
+        assigned = assign(tinted)
+    if assigned is None:
+        raise ReskinError("no room left in libcomviews for the tinted home icons with this colour")
 
     out = bytearray(comviews)
-    report = {"icons": list(icons), "reencoded": 0, "roots": {}}
+    report = {"icons": list(icons), "reencoded": 0, "indexed_icons": compact, "roots": {}}
     for name, tree_off, adds, root in roots:
         if not assigned[name]:
             continue
@@ -589,7 +636,7 @@ def shadow_home_icons(comviews: bytes, homelauncher: bytes, icons: tuple[str, ..
             if g is None or (g.data != f.data and not _same_pixels(f.data, g.data)):
                 raise ReskinError(f"{path} changed after rebuild")
         found.update(after)
-    for path in amber:
+    for path in tinted:
         if path not in found or not png_well_formed(found[path].data):
             raise ReskinError(f"{path}: missing or malformed after rebuild")
     return result, report
@@ -632,6 +679,7 @@ def build_reskin(
     the home stage also needs HOMELAUNCHER, read only). The code fixes travel the same way (nvm
     overrides installed by reskin.sh): random_shuffle, dps_off and filter_off in libapis, eq_user in
     libcomeqviews + libcomdspviews."""
+    accent = normalize_accent(accent)
     shadows = (HOME_ICONS if home else ()) + (HOME_CLOCK if clock else ())
     apis_fix = random_shuffle or dps_off or filter_off
     if not settings and not highlight and not shadows and not apis_fix and not eq_user:
@@ -639,7 +687,7 @@ def build_reskin(
     out = ReskinPayload()
     want = ([SETUPVIEWS] if settings else []) + ([COMWIDGETS] if highlight else []) + ([COMVIEWS] if shadows else []) + (
         [APIS] if apis_fix else []) + ([COMEQVIEWS, COMDSPVIEWS] if eq_user else [])
-    lines = [f"accent  #{accent.lower()}"]
+    lines = [f"accent  #{accent}"]
     for name in want + ([HOMELAUNCHER] if shadows else []):
         data = stock.get(name)
         if data is None:
@@ -672,10 +720,11 @@ def build_reskin(
             new = patch_movs_rgb(data, HIGHLIGHT_OFF, accent, HIGHLIGHT_OLD)
             out.summary[name] = {"colour-constants": 1}
         else:
-            accent_hue(accent)
-            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], shadows, accent.lower())
+            new, rep = shadow_home_icons(data, stock[HOMELAUNCHER], shadows, accent)
             out.summary[name] = {"home-icons": len(HOME_ICONS) if home else 0, "clock": len(HOME_CLOCK) if clock else 0,
                                  "reencoded-lossless": rep["reencoded"]}
+            if rep["indexed_icons"]:
+                out.summary[name]["indexed-icons"] = 1
         out.files[name] = new
         out.md5s[name] = _md5(new)
         lines.append(f"{name}: stock {STOCK_MD5[name]} -> {out.md5s[name]} {out.summary[name]}")

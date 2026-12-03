@@ -18,7 +18,7 @@ from typing import Callable, Iterable, NamedTuple, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
 from .reskin_engine import (APIS, COMDSPVIEWS, COMEQVIEWS, COMVIEWS, COMWIDGETS, SETUPVIEWS, SPAPP_PATHS,
-                            ReskinPayload, build_reskin, stock_needed)
+                            ReskinPayload, build_reskin, normalize_accent, stock_needed)
 from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
 
 RESKIN_LIBS = tuple(SPAPP_PATHS)   # every library reskin.sh installs
@@ -34,9 +34,9 @@ class UndoGroup(NamedTuple):
 RESKIN_UNDO_GROUPS: dict[str, UndoGroup] = {
     "theme": UndoGroup(
         (SETUPVIEWS, COMWIDGETS, COMVIEWS),
-        "Amber theme: Settings images, list highlight, home screen icons and clock\n"
+        "Colour theme: Settings images, list highlight, home screen icons and clock\n"
         "Deletes libsetupviews.so.1, libcomwidgets.so.1 and libcomviews.so.1 from /media/flash/nvm (stock blue UI).",
-        "Remove the amber theme (Settings images, list highlight, home icons, home clock): "
+        "Remove the colour theme (Settings images, list highlight, home icons, home clock): "
         "libsetupviews.so.1, libcomwidgets.so.1, libcomviews.so.1"),
     "apis": UndoGroup(
         (APIS,),
@@ -190,7 +190,7 @@ def prepare_read_from_car_stick(
     summary = [
         "Mode: READ-ONLY (changes NOTHING on your head unit)",
         "Copies your unit's stock libinfomodule.so to x3patch/stock/ so patches can be built without a firmware zip",
-        "Copies the stock UI libraries for the amber theme to reskin/stock/",
+        "Copies the stock UI libraries for the colour theme to reskin/stock/",
         "Collects diagnostic logs and settings snapshots into diag/",
     ]
     if diag_extras:
@@ -249,15 +249,16 @@ def prepare_install_stick(
         ]
         if missing:
             raise UsbWriteError(
-                "The amber theme / audio fixes need the stock libraries " + ", ".join(missing) + " (X3_20250718). "
+                "The colour theme / audio fixes need the stock libraries " + ", ".join(missing) + " (X3_20250718). "
                 "Load the firmware ZIP / ISPBOOOT.BIN in Step 1, or plug a read-only car stick into the car once "
                 "so reskin/stock/ is filled."
             )
         if progress:
-            progress("Building amber theme libraries (recolouring images)...")
+            progress("Building theme libraries (recolouring images)...")
         reskin = build_reskin(
             reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight,
-            home=selection.reskin_home, clock=selection.reskin_clock, random_shuffle=selection.random_shuffle,
+            home=selection.reskin_home, clock=selection.reskin_clock, accent=selection.theme_accent,
+            random_shuffle=selection.random_shuffle,
             eq_user=selection.eq_user_curve, dps_off=selection.dps_off, filter_off=selection.filter_off,
         )
 
@@ -326,24 +327,25 @@ def prepare_install_stick(
 
     if reskin is not None:
         if progress:
-            progress("Copying amber theme libraries to USB stick...")
+            progress("Copying theme libraries to USB stick...")
         written.extend(_write_reskin_payload(root, reskin))
         _write_lf(root / "reskin" / "mode", "install\n")
         _set_reskin_uninstall_list(root, None)
+        colour = f"theme colour #{normalize_accent(selection.theme_accent)}"
         if selection.reskin_settings:
-            summary.append("Amber theme (experimental): Settings images recoloured to amber / graphite (libsetupviews)")
+            summary.append(f"Theme (experimental): Settings images recoloured to the {colour} / graphite (libsetupviews)")
         if selection.reskin_highlight:
             summary.append(
-                "Amber theme (experimental): list highlight colour (libcomwidgets — loaded by the Launcher itself; "
+                f"Theme (experimental): list highlight in the {colour} (libcomwidgets — loaded by the Launcher itself; "
                 "keep an Uninstall stick handy)"
             )
         if selection.reskin_home:
             summary.append(
-                "Amber theme (experimental): home screen icons in amber (libcomviews — loaded by the "
+                f"Theme (experimental): home screen icons in the {colour} (libcomviews — loaded by the "
                 "Launcher itself; keep an Uninstall stick handy)"
             )
         if selection.reskin_clock:
-            summary.append("Amber theme (experimental): home screen clock digits in amber (libcomviews)")
+            summary.append(f"Theme (experimental): home screen clock digits in the {colour} (libcomviews)")
         if selection.random_shuffle:
             summary.append(
                 "Random shuffle play (experimental): whole list, new order every time (libapis — loaded by the "
@@ -359,14 +361,14 @@ def prepare_install_stick(
         if selection.dps_off:
             summary.append("Dead DPS/Bongiovi calls skipped (experimental, libapis)")
         summary.append(
-            "Amber theme / audio fix libraries not selected here are removed from the unit "
+            "Colour theme / audio fix libraries not selected here are removed from the unit "
             "(the stick installs exactly this set)"
         )
     else:
         # nothing from the reskin card: leave whatever is installed alone (as x3patch does without a payload)
         _clear_reskin_payload(root)
         _write_lf(root / "reskin" / "mode", "status\n")
-        summary.append("Amber theme / audio fixes: not changed on the unit (use Undo to remove them)")
+        summary.append("Colour theme / audio fixes: not changed on the unit (use Undo to remove them)")
     written.append("reskin/mode")
 
     if selection.wifi40:

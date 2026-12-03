@@ -21,7 +21,8 @@ from ..core.firmware import supported_firmware_summary
 from ..core.patch_engine import PatchError, PatchSelection, SunConfig
 from ..core import wallpaper as wallmod
 from ..core.sun import DST_RULES, PLACES, build_table, place_by_name, table_summary
-from ..core.reskin_engine import ALL_STOCK_PATHS as RESKIN_STOCK_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5, stock_needed
+from ..core.reskin_engine import ALL_STOCK_PATHS as RESKIN_STOCK_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5, THEME_COLOURS
+from ..core.reskin_engine import ReskinError, normalize_accent, stock_needed
 from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files, load_stock_libinfomodule
 from ..core.stick_inspector import StickStatus, export_safe_diagnostics_zip, inspect_usb_stick
 from ..core.usb_drives import DriveInfo, inspect_target_folder, list_usb_drives
@@ -126,6 +127,8 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_reskin_home = ctk.BooleanVar(value=False)
         self.var_patch_reskin_clock = ctk.BooleanVar(value=False)
         self.var_patch_wallpaper = ctk.BooleanVar(value=False)
+        self.var_theme_colour = ctk.StringVar(value="Amber")   # a THEME_COLOURS name or "Custom…"
+        self.var_theme_hex = ctk.StringVar(value=THEME_COLOURS["Amber"])
         self.var_patch_shuffle = ctk.BooleanVar(value=False)
         self.var_patch_audio = ctk.BooleanVar(value=False)
         self.var_audio_eq_user = ctk.BooleanVar(value=True)
@@ -516,45 +519,46 @@ class X3PatcherApp(ctk.CTk):
             "Includes an automatic safety self-undo if hostapd fails to start on the next cold boot.",
             self.var_patch_wifi40,
         )
+        self._build_theme_colour_row(page, 7)
         add_patch_card(
-            7,
-            "Amber Theme: Settings Screens",
+            8,
+            "Colour Theme: Settings Screens",
             "Experimental • Works on one unit • X3_20250718 only",
-            "Recolours the blue accents in the Settings screens to warm amber, and the steel-blue panels to neutral "
+            "Recolours the blue accents in the Settings screens to the theme colour, and the steel-blue panels to neutral "
             "graphite (toggles, selected rows, icons). Only images change; the colour-picker swatches stay true. "
             "Installed as a /media/flash/nvm/libsetupviews.so.1 override. Try this on its own first.",
             self.var_patch_reskin_settings,
             warn=True,
         )
         add_patch_card(
-            8,
-            "Amber Theme: List Highlight Colour",
+            9,
+            "Colour Theme: List Highlight",
             "Experimental • Works on one unit • Launcher library",
-            "Changes the cyan highlight of selected list rows to amber (3 bytes in libcomwidgets.so.1). The Launcher "
+            "Changes the cyan highlight of selected list rows to the theme colour (3 bytes in libcomwidgets.so.1). The Launcher "
             "itself loads this library, so only add it after the Settings theme worked, and keep an Uninstall stick handy.",
             self.var_patch_reskin_highlight,
             warn=True,
         )
         home_card = add_patch_card(
-            9,
-            "Amber Theme: Home Screen Icons",
-            "Experimental • Settings tile works on one unit • Launcher library",
-            "The home screen tiles get amber symbols (Android Auto and CarPlay keep their own colours). The home "
-            "screen can't be replaced from nvm, so the icons are added to libcomviews.so.1, which the Launcher loads "
-            "first; the Settings tile has worked this way on a unit. Keep an Uninstall stick handy.",
+            10,
+            "Colour Theme: Home Screen Icons",
+            "Experimental • Works on one unit • Launcher library",
+            "The home screen tiles get symbols in the theme colour (Android Auto and CarPlay keep their own colours). "
+            "The home screen can't be replaced from nvm, so the icons are added to libcomviews.so.1, which the Launcher "
+            "loads first; amber icons work this way on a unit. Keep an Uninstall stick handy.",
             self.var_patch_reskin_home,
             warn=True,
         )
         ctk.CTkCheckBox(
-            home_card, text="Also make the home screen clock digits amber", variable=self.var_patch_reskin_clock,
+            home_card, text="Also colour the home screen clock digits", variable=self.var_patch_reskin_clock,
         ).grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="w")
 
         wall_card = add_patch_card(
-            10,
+            11,
             "Charcoal Wallpapers",
-            "Experimental • Untested • X3_20250718 • libinfomodule",
+            "Experimental • Works on one unit • X3_20250718 • libinfomodule",
             "Replaces the two colourful wallpapers in the picker (slot 3 pastel, slot 4 bokeh) with a charcoal one and a "
-            "charcoal one with a faint amber glow; slots 1, 2 and 5 stay stock. The wallpaper is the background of most "
+            "charcoal one with a faint glow in the theme colour; slots 1, 2 and 5 stay stock. The wallpaper is the background of most "
             "screens. The images go to /media/flash/nvm/wallpaper and are built into the same libinfomodule.so as "
             "Patch B, so keep your other library patches ticked. Choose it afterwards in Settings → Wallpaper.",
             self.var_patch_wallpaper,
@@ -562,7 +566,7 @@ class X3PatcherApp(ctk.CTk):
         )
         self._build_wallpaper_controls(wall_card)
         add_patch_card(
-            11,
+            12,
             "Random Shuffle Play",
             "Experimental • Untested • X3_20250718 • Launcher library",
             "Stock shuffle is never seeded, so it plays the same order after every start, and it only mixes songs "
@@ -573,7 +577,7 @@ class X3PatcherApp(ctk.CTk):
             warn=True,
         )
         audio_card = add_patch_card(
-            12,
+            13,
             "Audio Fixes",
             "Experimental • Untested • X3_20250718 • Launcher libraries",
             "Fixes in the EQ / DSP code; pick the ones you want below. Keep an Uninstall stick handy.",
@@ -593,7 +597,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=13, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=14, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -618,7 +622,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=14, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=15, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -964,7 +968,7 @@ class X3PatcherApp(ctk.CTk):
                 text_color=SUCCESS_FG,
             )
             extra = (
-                f" Amber theme UI libraries: {len(self._reskin_stock)} of {len(RESKIN_STOCK_PATHS)} verified."
+                f" Colour theme UI libraries: {len(self._reskin_stock)} of {len(RESKIN_STOCK_PATHS)} verified."
                 if self._reskin_stock else ""
             )
             self._status_label.configure(text=f"Stock {fw.name} libinfomodule.so verified and loaded!{extra}")
@@ -986,14 +990,57 @@ class X3PatcherApp(ctk.CTk):
                 "You can still use Wi-Fi 40 MHz or prepare a read-only Diagnostics Stick to share logs and stock libinfomodule.so on GitHub.",
             )
 
+    def _theme_accent(self) -> str:
+        """The chosen theme colour as rrggbb; ReskinError for a bad custom value."""
+        name = self.var_theme_colour.get()
+        return normalize_accent(THEME_COLOURS.get(name, self.var_theme_hex.get()))
+
+    def _build_theme_colour_row(self, page: ctk.CTkScrollableFrame, row: int) -> None:
+        """One colour for the four theme cards and the wallpaper glow, chosen when the stick is made."""
+        card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
+        card.grid(row=row, column=0, sticky="ew", pady=(0, 10))
+        ctk.CTkLabel(card, text="Theme colour", font=ctk.CTkFont(size=15, weight="bold")).grid(
+            row=0, column=0, padx=16, pady=(12, 2), sticky="w")
+        ctk.CTkLabel(
+            card,
+            text="Used by the colour theme cards below and the wallpaper glow. Amber is the one tested on a unit; "
+            "the others are built the same way. To change it later, make a new stick with the same cards ticked.",
+            font=ctk.CTkFont(size=12), text_color=MUTED_FG, wraplength=640, justify="left",
+        ).grid(row=1, column=0, columnspan=4, padx=16, pady=(2, 6), sticky="w")
+        custom = "Custom…"
+        entry = ctk.CTkEntry(card, textvariable=self.var_theme_hex, width=90, placeholder_text="rrggbb")
+        swatch = ctk.CTkLabel(card, text="", width=44, height=26, corner_radius=6)
+        note = ctk.CTkLabel(card, text="", text_color=ERR_FG, font=ctk.CTkFont(size=12))
+
+        def refresh(*_a) -> None:
+            name = self.var_theme_colour.get()
+            if name in THEME_COLOURS and self.var_theme_hex.get() != THEME_COLOURS[name]:
+                self.var_theme_hex.set(THEME_COLOURS[name])   # fires this again once, then equal
+            entry.configure(state="normal" if name == custom else "disabled")
+            try:
+                swatch.configure(fg_color="#" + self._theme_accent())
+                note.configure(text="")
+            except ReskinError as e:
+                swatch.configure(fg_color="transparent")
+                note.configure(text=str(e).split(";")[0])
+
+        ctk.CTkOptionMenu(card, values=[*THEME_COLOURS, custom], variable=self.var_theme_colour, width=130).grid(row=2, column=0, padx=(16, 8), pady=(0, 12), sticky="w")
+        entry.grid(row=2, column=1, padx=(0, 8), pady=(0, 12), sticky="w")
+        swatch.grid(row=2, column=2, padx=(0, 8), pady=(0, 12), sticky="w")
+        note.grid(row=2, column=3, pady=(0, 12), sticky="w")
+        self.var_theme_colour.trace_add("write", refresh)
+        self.var_theme_hex.trace_add("write", refresh)
+        refresh()
+
     def _build_wallpaper_controls(self, card: ctk.CTkFrame) -> None:
         box = ctk.CTkFrame(card, fg_color="transparent")
         box.grid(row=2, column=0, columnspan=2, padx=16, pady=(0, 12), sticky="ew")
-        label = ctk.CTkLabel(box, text="Slot 4: Amber horizon (built in)", text_color=MUTED_FG)
+        label = ctk.CTkLabel(box, text="", text_color=MUTED_FG)
 
-        def refresh() -> None:
+        def refresh(*_a) -> None:
             p = self.var_wall_own.get()
-            label.configure(text=f"Slot 4: your picture ({Path(p).name})" if p else "Slot 4: Amber horizon (built in)")
+            label.configure(text=f"Slot 4: your picture ({Path(p).name})" if p else
+                            "Slot 4: horizon glow in the theme colour (built in)")
 
         def choose() -> None:
             path = filedialog.askopenfilename(
@@ -1018,6 +1065,7 @@ class X3PatcherApp(ctk.CTk):
         ctk.CTkButton(box, text="Use my own picture for slot 4…", width=220, command=choose).grid(row=0, column=0, sticky="w")
         ctk.CTkButton(box, text="Use built-in", width=110, command=clear).grid(row=0, column=1, padx=(8, 0), sticky="w")
         label.grid(row=1, column=0, columnspan=3, pady=(6, 0), sticky="w")
+        refresh()
 
     def _on_emperor_toggled(self) -> None:
         if not self.var_patch_emperor.get() and self.var_patch_daynight.get():
@@ -1130,10 +1178,17 @@ class X3PatcherApp(ctk.CTk):
         if self.var_patch_wallpaper.get():
             try:
                 own = Path(self.var_wall_own.get()).read_bytes() if self.var_wall_own.get() else None
-                walls = wallmod.default_set(own)
-            except (OSError, wallmod.WallpaperError) as e:
+                walls = wallmod.default_set(own, self._theme_accent())
+            except (OSError, wallmod.WallpaperError, ReskinError) as e:
                 messagebox.showwarning("Charcoal Wallpapers", str(e))
                 return
+        theme_used = (self.var_patch_reskin_settings.get() or self.var_patch_reskin_highlight.get()
+                      or self.var_patch_reskin_home.get() or self.var_patch_reskin_clock.get())
+        try:
+            accent = self._theme_accent() if theme_used else THEME_COLOURS["Amber"]
+        except ReskinError as e:
+            messagebox.showwarning("Theme colour", str(e))
+            return
 
         sel = PatchSelection(
             emperor_restore=self.var_patch_emperor.get(),
@@ -1145,6 +1200,7 @@ class X3PatcherApp(ctk.CTk):
             reskin_highlight=self.var_patch_reskin_highlight.get(),
             reskin_home=self.var_patch_reskin_home.get(),
             reskin_clock=self.var_patch_reskin_clock.get(),
+            theme_accent=accent,
             random_shuffle=self.var_patch_shuffle.get(),
             eq_user_curve=self.var_patch_audio.get() and self.var_audio_eq_user.get(),
             filter_off=self.var_patch_audio.get() and self.var_audio_filter_off.get(),
@@ -1183,7 +1239,7 @@ class X3PatcherApp(ctk.CTk):
             if missing:
                 messagebox.showwarning(
                     "Stock UI Libraries Needed",
-                    "The amber theme / audio fixes need these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
+                    "The colour theme / audio fixes need these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
                     "Go to Step 1 and either:\n"
                     "  • Choose your firmware ZIP / ISPBOOOT.BIN (a single .so file is not enough), OR\n"
                     "  • Plug a Read-Only Car Stick into the car once, then inspect it here (it copies them to reskin/stock/).",

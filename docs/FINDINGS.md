@@ -1206,3 +1206,11 @@ Two boots: `6b24ee18` (install run at 14:31 by the unit's clock, which reads 202
   `DimmerLevel=2`, and `system.IllCtrl=false` newly present (absent before). This matches one night -> day switch in the first boot,
   which doubles 1 -> 2 and saves (23). Whether the sun hook or the owner (the new `IllCtrl` key suggests the dimmer settings were opened)
   made it is not shown. *runtime (keys only)*
+
+## 26. Theme colour chosen per stick (2026-12-03, patcher v1.10.0; host tests only, detail in `docs/discoveries/ui-resources.md`)
+- `reskin_engine.build_reskin(accent=…)` and the wallpaper glow take any `rrggbb` with HSV value >= 0.45 (presets in
+  `THEME_COLOURS`). Amber output is byte-identical to v1.9.1 (checked against the stock libraries). *host build*
+- Non-amber home icons + clock do not fit libcomviews as RGBA PNGs (Teal/Red: "no room"); indexed PNGs with the same pixels
+  do (~7 KB smaller), so the shadow falls back to them only when needed. *host build*
+- Pale accents: recoloured pixels take the accent's saturation and are darkened by `0.55 + 0.45 * s`, so a White theme keeps
+  white glyphs readable on its buttons. *host build + preview images*
