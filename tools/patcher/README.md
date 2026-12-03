@@ -25,7 +25,7 @@ A friendly, step-by-step desktop app for preparing Eanon X3 (`X3_20250718` and `
      - **Day / Night by Sunrise & Sunset** *(experimental, untested, X3_20250718 only, requires Patch B)* — switches day/night at the real sunrise and sunset for a place you pick (city list, or latitude/longitude/UTC offset; the unit has no GPS, so it can't find its location itself). Headlights no longer switch day/night; a tap on the backlight icon holds until the next sunrise or sunset. The car clock must be set correctly; tick *I set the car clock to summer time* to match what you do.
      - **Diagnostics & Logging** — automatically saves redacted logs to `diag/` (with an optional deep hardware/input capture toggle for developers; for random reboot reports, leave it off and just export the normal logs).
    - **Step 3 — Car Guide & Status:** Follow the numbered in-car checklist, then plug the stick back into your PC and click **Inspect USB Stick Now** or **Export Safe Diagnostics (.zip)** to share privacy-scrubbed logs on GitHub.
-   - **Step 4 — Undo / Restore:** 1-click uninstall/recovery stick that cleanly removes overrides (library patches, Wi-Fi 40 MHz, amber theme) and restores stock behaviour.
+   - **Step 4 — Undo / Restore:** uninstall/recovery stick with one checkbox per removable file group: library patches in `libinfomodule.so` (B, C, sun, UI strings, wallpapers; one file, so they go together), Wi-Fi 40 MHz, amber theme (Settings, highlight, home icons and clock), shuffle + DSP filter + DPS fixes (`libapis.so.1`; a guideline copy is left alone) and the EQ User curve (both EQ libraries).
 
 ## Safety Guarantees
 

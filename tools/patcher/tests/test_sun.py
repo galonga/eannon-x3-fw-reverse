@@ -90,6 +90,18 @@ class TestSunCaveArithmetic(unittest.TestCase):
             self.assertLessEqual(abs(idx - want), 1)
             self.assertTrue(0 <= idx <= 365)
 
+    def test_ill_filter_passes_only_the_sun_call(self) -> None:
+        # adr.w ip, ret_ill; orr ip, ip, #1; cmp lr, ip; bne drop  (no shared flag: thread-safe)
+        code, L = sun_cave.CODE, sun_cave.LABELS
+        f = L["ill_filter"]
+        hw1, hw2 = struct.unpack_from("<HH", code, f)
+        self.assertEqual((hw1 & 0xFBFF, hw2 & 0x8F00), (0xF2AF, 0x0C00))    # ADR (T2: subtract) into r12
+        imm = ((hw1 >> 10) & 1) << 11 | ((hw2 >> 12) & 7) << 8 | (hw2 & 0xFF)
+        self.assertEqual(((f + 4) & ~3) - imm, L["ret_ill"])
+        self.assertEqual(L["ret_ill"], L["CALL_ILL"] + 4)                   # the return address of the sun's bl
+        self.assertEqual(code[f + 4:f + 10], bytes.fromhex("4cf0010ce645"))  # orr ip,ip,#1; cmp lr,ip
+        self.assertNotIn("LIT_STATE_FILTER", L)
+
     def test_code_uses_these_constants(self) -> None:
         code = sun_cave.CODE
         for movw_movt in ("4bf61511c0f20831", "44f24541c0f24441", "4df66131c0f22c01"):

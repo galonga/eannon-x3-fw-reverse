@@ -144,6 +144,16 @@ class TestApisFixes(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<II", b, phoff + 32 + 16), (end, end))
         self.assertEqual(hashlib.md5(A.build_libapis(s, dps_off=True, filter_off=True)).hexdigest(), APIS_ALL_MD5)
 
+    def test_reskin_script_knows_every_libapis_build(self) -> None:
+        # reskin.sh only replaces or removes an nvm libapis whose md5 is one of these (guideline.sh shares the file)
+        import itertools
+        import re
+        from tools.patcher.core.resources import reskin_script
+        listed = set(re.search(r'RESKIN_APIS_MD5="([0-9a-f\s]+)"', reskin_script()).group(1).split())
+        built = {hashlib.md5(A.build_libapis(self.stock, *flags)).hexdigest()
+                 for flags in itertools.product((False, True), repeat=3) if any(flags)}
+        self.assertEqual(listed, built)
+
     def test_stick_with_only_audio_fixes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             usb = Path(tmp)

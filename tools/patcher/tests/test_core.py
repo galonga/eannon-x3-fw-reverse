@@ -31,6 +31,7 @@ from tools.patcher.core.squashfs import (
     lzo1x_decompress,
 )
 from tools.patcher.core.stick_inspector import export_safe_diagnostics_zip, inspect_usb_stick, redact_text
+from tools.patcher.core.reskin_engine import SPAPP_PATHS
 from tools.patcher.core.usb_writer import (
     UsbWriteError,
     clear_wifi40_auto_undone,
@@ -285,8 +286,15 @@ class TestUsbWriterAndInspector(unittest.TestCase):
             self.assertTrue(clear_wifi40_auto_undone(root))
             self.assertFalse((root / "wifi40" / "auto_undone").exists())
 
+            # every reskin payload md5 goes into the export (all six libraries reskin.sh installs)
+            rdir = root / "reskin" / "payload"
+            rdir.mkdir(parents=True, exist_ok=True)
+            for name in SPAPP_PATHS:
+                (rdir / f"{name}.md5").write_text("0" * 32 + "\n")
             out_zip = root / "export.zip"
             zpath, included = export_safe_diagnostics_zip(root, out_zip)
+            for name in SPAPP_PATHS:
+                self.assertIn(f"reskin/payload/{name}.md5", included)
             self.assertTrue(zpath.is_file())
             with zipfile.ZipFile(zpath, "r") as zf:
                 names = set(zf.namelist())

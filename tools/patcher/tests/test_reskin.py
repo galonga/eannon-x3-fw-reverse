@@ -162,11 +162,19 @@ class TestReskinUsbWriter(_FakeStock):
             self.assertFalse((pdir / f"{E.COMWIDGETS}.md5").exists())
 
             # A non-reskin install clears the payload and leaves reskin in status mode
-            prepare_install_stick(root, PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False, wifi40=True))
+            wr = prepare_install_stick(root, PatchSelection(emperor_restore=False, daynight_ill=False, ui_strings=False, wifi40=True))
+            self.assertIn("Amber theme / audio fixes: not changed on the unit (use Undo to remove them)", wr.summary_lines)
             self.assertFalse((pdir / E.SETUPVIEWS).exists())
             self.assertEqual((root / "reskin" / "mode").read_bytes(), b"status\n")
 
-            prepare_uninstall_stick(root, uninstall_lib=False, undo_wifi40=False, undo_reskin=True)
+            prepare_uninstall_stick(root, uninstall_lib=False, undo_wifi40=False, reskin_groups=["apis", "eq"])
+            self.assertEqual((root / "reskin" / "uninstall.list").read_text(),
+                             "libapis.so.1\nlibcomeqviews.so.1\nlibcomdspviews.so.1\n")
+            with self.assertRaises(UsbWriteError):
+                prepare_uninstall_stick(root, uninstall_lib=False, undo_wifi40=False, reskin_groups=[])
+            wr = prepare_uninstall_stick(root, uninstall_lib=False, undo_wifi40=False)
+            self.assertFalse((root / "reskin" / "uninstall.list").exists())   # all groups: no list
+            self.assertEqual(len(wr.summary_lines), 3)
             self.assertEqual((root / "reskin" / "mode").read_bytes(), b"uninstall\n")
             prepare_read_from_car_stick(root)
             self.assertEqual((root / "reskin" / "mode").read_bytes(), b"status\n")
@@ -224,6 +232,8 @@ class TestReskinShell(_FakeStock):
         src = fake / "application" / E.SOURCE_PATHS[E.HOMELAUNCHER]
         src.parent.mkdir(parents=True, exist_ok=True)
         src.write_bytes(b"home plugin")
+        if (usb / "payload").exists():   # the payload dir is the wanted state: start each run clean
+            shutil.rmtree(usb / "payload")
         (usb / "payload").mkdir(parents=True, exist_ok=True)
         script = reskin_script()
         for name, md5 in _REAL_STOCK_MD5.items():  # point the script at this test's fake stock libraries
@@ -235,8 +245,9 @@ class TestReskinShell(_FakeStock):
             (usb / "payload" / f"{name}.md5").write_text(hashlib.md5(data).hexdigest() + "\n", newline="\n")
         shim = td / "bin"
         shim.mkdir(exist_ok=True)
-        (shim / "pidof").write_text("#!/bin/sh\nexit 0\n")
-        (shim / "pidof").chmod(0o755)
+        for tool in ("pidof", "sync"):   # no processes; sync after every log line is slow on the host
+            (shim / tool).write_text("#!/bin/sh\nexit 0\n")
+            (shim / tool).chmod(0o755)
         if shutil.which("md5sum") is None:
             (shim / "md5sum").write_text(
                 f"#!/bin/sh\n{sys.executable} -I -c \"import hashlib,sys; print(hashlib.md5(open(sys.argv[1],'rb').read()).hexdigest() + '  ' + sys.argv[1])\" \"$1\"\n"
@@ -258,8 +269,11 @@ class TestReskinShell(_FakeStock):
             self.assertTrue((td / "usb" / "reskin" / "stock" / "libsetupviews.so.1.0.0").is_file())
             self.assertTrue((td / "usb" / "reskin" / "stock" / "libhomelauncher.so").is_file())  # read-only source
             self.assertFalse((nvm / "libhomelauncher.so").exists())
+            self.assertEqual(sorted((nvm / "reskin.owned").read_text().splitlines()),
+                             sorted(f"{n} {built.md5s[n]}" for n in built.files))
             log = self._run(td, "uninstall", built.files, self.stock)
             self.assertFalse((nvm / E.SETUPVIEWS).exists() or (nvm / E.COMWIDGETS).exists())
+            self.assertFalse((nvm / "reskin.owned").exists())
         with tempfile.TemporaryDirectory() as tds:
             td = Path(tds)
             wrong = {E.SETUPVIEWS: self.sv + b"x", E.COMWIDGETS: self.cw}
@@ -268,6 +282,95 @@ class TestReskinShell(_FakeStock):
             nvm = td / "unit" / "media" / "flash" / "nvm"
             self.assertFalse((nvm / E.SETUPVIEWS).exists())
             self.assertTrue((nvm / E.COMWIDGETS).exists())  # each library is checked on its own
+
+
+    def test_deselected_library_is_removed(self) -> None:
+        built = E.build_reskin(self.stock, settings=True, highlight=True)
+        with tempfile.TemporaryDirectory() as tds:
+            td = Path(tds)
+            nvm = td / "unit" / "media" / "flash" / "nvm"
+            self._run(td, "install", built.files, self.stock)
+            self.assertTrue((nvm / E.COMWIDGETS).exists())
+            log = self._run(td, "install", {E.SETUPVIEWS: built.files[E.SETUPVIEWS]}, self.stock)
+            self.assertIn(f"install (not selected): removed {nvm / E.COMWIDGETS}", log)
+            self.assertFalse((nvm / E.COMWIDGETS).exists())
+            self.assertTrue((nvm / E.SETUPVIEWS).exists())
+
+    def test_foreign_libapis_is_left_alone(self) -> None:
+        built = E.build_reskin(self.stock, settings=True)
+        with tempfile.TemporaryDirectory() as tds:
+            td = Path(tds)
+            nvm = td / "unit" / "media" / "flash" / "nvm"
+            nvm.mkdir(parents=True)
+            (nvm / E.APIS).write_bytes(b"guideline build")
+            log = self._run(td, "install", built.files, self.stock)
+            self.assertIn("libapis.so.1: nvm copy", log)
+            log = self._run(td, "uninstall", {}, self.stock)
+            self.assertIn("was not installed by this script", log)
+            self.assertEqual((nvm / E.APIS).read_bytes(), b"guideline build")
+            self.assertFalse((nvm / E.SETUPVIEWS).exists())
+
+    def test_uninstall_list_removes_only_those(self) -> None:
+        built = E.build_reskin(self.stock, settings=True, highlight=True)
+        with tempfile.TemporaryDirectory() as tds:
+            td = Path(tds)
+            nvm = td / "unit" / "media" / "flash" / "nvm"
+            self._run(td, "install", built.files, self.stock)
+            (td / "usb" / "reskin" / "uninstall.list").write_text(f"{E.COMWIDGETS}\r\n")
+            log = self._run(td, "uninstall", {}, self.stock)
+            self.assertIn("uninstall.list", log)
+            self.assertFalse((nvm / E.COMWIDGETS).exists())
+            self.assertTrue((nvm / E.SETUPVIEWS).exists())
+            (td / "usb" / "reskin" / "uninstall.list").unlink()
+            self._run(td, "uninstall", {}, self.stock)
+            self.assertFalse((nvm / E.SETUPVIEWS).exists())
+
+    def test_recorded_libapis_stays_ours(self) -> None:
+        # a libapis this script installed stays removable after apis.py changes (its md5 is then not in the list)
+        with tempfile.TemporaryDirectory() as tds:
+            td = Path(tds)
+            nvm = td / "unit" / "media" / "flash" / "nvm"
+            nvm.mkdir(parents=True)
+            old = b"libapis from an older patcher"
+            (nvm / E.APIS).write_bytes(old)
+            (nvm / "reskin.owned").write_text(f"{E.APIS} {hashlib.md5(old).hexdigest()}\n")
+            log = self._run(td, "uninstall", {}, self.stock)
+            self.assertIn(f"uninstall: removed {nvm / E.APIS}", log)
+            self.assertFalse((nvm / E.APIS).exists() or (nvm / "reskin.owned").exists())
+
+    def test_eq_pair_is_all_or_nothing(self) -> None:
+        eq, dsp = b"E" * 4096, b"D" * 4096
+        new_eq, new_dsp = b"e" * 4096, b"d" * 4096
+        with mock.patch.dict(E.STOCK_MD5, {E.COMEQVIEWS: hashlib.md5(eq).hexdigest(),
+                                           E.COMDSPVIEWS: hashlib.md5(dsp).hexdigest()}):
+            unit = {**self.stock, E.COMEQVIEWS: eq, E.COMDSPVIEWS: dsp}
+            both = {E.COMEQVIEWS: new_eq, E.COMDSPVIEWS: new_dsp}
+            with tempfile.TemporaryDirectory() as tds:
+                td = Path(tds)
+                nvm = td / "unit" / "media" / "flash" / "nvm"
+                # one payload only: nothing installed
+                log = self._run(td, "install", {E.COMEQVIEWS: new_eq}, unit)
+                self.assertIn("ABORT EQ pair", log)
+                self.assertFalse((nvm / E.COMEQVIEWS).exists())
+                # one payload of the wrong size: neither installed
+                log = self._run(td, "install", {E.COMEQVIEWS: new_eq, E.COMDSPVIEWS: b"d"}, unit)
+                self.assertIn("ABORT libcomdspviews.so.1: payload size", log)
+                self.assertFalse((nvm / E.COMEQVIEWS).exists() or (nvm / E.COMDSPVIEWS).exists())
+                # both good
+                log = self._run(td, "install", both, unit)
+                self.assertEqual((nvm / E.COMEQVIEWS).read_bytes(), new_eq)
+                self.assertEqual((nvm / E.COMDSPVIEWS).read_bytes(), new_dsp)
+                # an update whose second copy fails puts the first back
+                newer = {E.COMEQVIEWS: b"f" * 4096, E.COMDSPVIEWS: b"g" * 4096}
+                (nvm / f"{E.COMDSPVIEWS}.tmp").mkdir()      # cp lands inside: the copy check fails
+                log = self._run(td, "install", newer, unit)
+                self.assertIn("rolled back libcomeqviews.so.1 to the previous nvm copy", log)
+                self.assertEqual((nvm / E.COMEQVIEWS).read_bytes(), new_eq)
+                self.assertEqual((nvm / E.COMDSPVIEWS).read_bytes(), new_dsp)
+                shutil.rmtree(nvm / f"{E.COMDSPVIEWS}.tmp")
+                # turned off: both go
+                self._run(td, "install", {E.SETUPVIEWS: E.build_reskin(self.stock, settings=True).files[E.SETUPVIEWS]}, unit)
+                self.assertFalse((nvm / E.COMEQVIEWS).exists() or (nvm / E.COMDSPVIEWS).exists())
 
 
 @unittest.skipIf(_ISP is None, "Local firmware (fw/soc/ISPBOOOT.BIN or fw/X3_20250718.zip) not present")

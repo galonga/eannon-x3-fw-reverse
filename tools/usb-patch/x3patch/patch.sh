@@ -44,17 +44,24 @@ KNOWN_MD5_20250812="6a5ce057b32f19576dfd8b60645d3923 b6e16e0272070e2bbe0cbd4f2ee
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG"; sync; }
 md5of() { md5sum "$1" 2>/dev/null | cut -d' ' -f1; }
 
-# Install payload/wallpaper/* (each checked against its .md5) into $WALLDIR and drop files the
-# payload no longer has. Returns 1 (logged ABORT) if a file fails its check; nothing is half-copied.
-sync_wallpapers() {
-	SRC=$P/payload/wallpaper
-	if [ ! -d "$SRC" ]; then
-		if [ -d "$WALLDIR" ]; then
-			rm -rf "$WALLDIR" && sync && log "wallpaper: payload has none, removed $WALLDIR"
-		fi
-		return 0
+# copy $1 to $2 through $2.tmp: 0 when the copy's md5 is $3 (then in place with mode $4), else 1 ($2 untouched)
+put_verified() {
+	cp "$1" "$2.tmp" && sync
+	if [ "$(md5of "$2.tmp")" != "$3" ]; then
+		rm -f "$2.tmp"; sync; return 1
 	fi
-	NEED=0
+	chmod "$4" "$2.tmp"
+	mv "$2.tmp" "$2" && sync
+}
+
+# Wallpapers (payload/wallpaper/*, each with a .md5) go in three steps so a library that points at
+# them never runs without its files: wall_check (no changes) and wall_add before the library is
+# installed, wall_prune (drop files this payload no longer has) only after it is in place.
+
+# 0 ok, 1 ABORT logged. Sets WALL_NEED: KB the files not yet installed will take.
+wall_check() {
+	SRC=$P/payload/wallpaper; WALL_NEED=0
+	[ -d "$SRC" ] || return 0
 	for f in "$SRC"/*; do
 		case "$f" in *.md5) continue ;; esac
 		[ -f "$f" ] || continue
@@ -64,12 +71,16 @@ sync_wallpapers() {
 		if [ -z "$WANT" ] || [ "$GOT" != "$WANT" ]; then
 			log "ABORT: wallpaper $B md5 $GOT does not match $B.md5 (${WANT:-missing})"; return 1
 		fi
-		NEED=$((NEED + $(wc -c < "$f") / 1024 + 1))
+		[ "$(md5of "$WALLDIR/$B")" = "$GOT" ] && continue
+		WALL_NEED=$((WALL_NEED + $(wc -c < "$f") / 1024 + 1))
 	done
-	FREE=$(df "$NVM" | awk 'NR==2{print $4}')
-	if [ -n "$FREE" ] && [ "$FREE" -lt $((NEED + 2048)) ]; then
-		log "ABORT: wallpapers need ${NEED} KB, nvm has ${FREE} KB free (keeping 2 MB spare)"; return 1
-	fi
+	return 0
+}
+
+# copy in what is missing or different; 0 ok, 1 ABORT logged (files already in place stay valid)
+wall_add() {
+	SRC=$P/payload/wallpaper
+	[ -d "$SRC" ] || return 0
 	mkdir -p "$WALLDIR" || { log "ABORT: cannot create $WALLDIR"; return 1; }
 	for f in "$SRC"/*; do
 		case "$f" in *.md5) continue ;; esac
@@ -79,15 +90,22 @@ sync_wallpapers() {
 		if [ "$(md5of "$WALLDIR/$B")" = "$WANT" ]; then
 			log "wallpaper: $B already installed ($WANT)"; continue
 		fi
-		cp "$f" "$WALLDIR/$B.tmp" && sync
-		if [ "$(md5of "$WALLDIR/$B.tmp")" != "$WANT" ]; then
-			rm -f "$WALLDIR/$B.tmp"; sync
-			log "ABORT: wallpaper $B copy verify failed, removed temp file"; return 1
-		fi
-		chmod 644 "$WALLDIR/$B.tmp"
-		mv "$WALLDIR/$B.tmp" "$WALLDIR/$B" && sync
+		put_verified "$f" "$WALLDIR/$B" "$WANT" 644 ||
+			{ log "ABORT: wallpaper $B copy verify failed, removed temp file"; return 1; }
 		log "wallpaper: installed $WALLDIR/$B md5 $WANT"
 	done
+	return 0
+}
+
+# only once the new library is installed: remove what this payload no longer has
+wall_prune() {
+	SRC=$P/payload/wallpaper
+	if [ ! -d "$SRC" ]; then
+		if [ -d "$WALLDIR" ]; then
+			rm -rf "$WALLDIR" && sync && log "wallpaper: payload has none, removed $WALLDIR"
+		fi
+		return 0
+	fi
 	for f in "$WALLDIR"/*; do
 		[ -f "$f" ] || continue
 		B=$(basename "$f")
@@ -95,7 +113,6 @@ sync_wallpapers() {
 			rm -f "$f" && sync && log "wallpaper: removed $B (not in this payload)"
 		fi
 	done
-	return 0
 }
 
 MODE=$(tr -d ' \r\n' < "$P/mode" 2>/dev/null)
@@ -150,23 +167,31 @@ install)
 	*" $PM "*) ;;
 	*) log "ABORT: payload md5 $PM matches neither $NAME.md5 (${WANT:-missing}) nor a known build for stock $S"; exit 1 ;;
 	esac
-	# wallpapers first: a library that points at them never lands without its files
-	sync_wallpapers || exit 1
-	if [ -f "$TARGET" ] && [ "$(md5of "$TARGET")" = "$PM" ]; then
-		log "install: already installed ($PM), nothing to do"
+	wall_check || exit 1
+	LIB_NEED=0      # KB; 0 = this library is already installed
+	[ "$(md5of "$TARGET")" = "$PM" ] || LIB_NEED=$(( $(wc -c < "$PAYLOAD") / 1024 + 1 ))
+	# one check for everything this run copies (files already in place need nothing), keeping 2 MB
+	# spare: nvm also holds all settings
+	FREE=$(df "$NVM" | awk 'NR==2{print $4}')
+	if [ $((WALL_NEED + LIB_NEED)) -gt 0 ] && [ -n "$FREE" ] && [ "$FREE" -lt $((WALL_NEED + LIB_NEED + 2048)) ]; then
+		log "ABORT: need $((WALL_NEED + LIB_NEED)) KB (wallpapers $WALL_NEED, library $LIB_NEED), nvm has $FREE KB free (keeping 2 MB spare)"
+		exit 1
+	fi
+	# wallpapers before the library: a library that points at them never lands without its files
+	wall_add || exit 1
+	if [ $LIB_NEED = 0 ]; then
+		log "install: library already installed ($PM)"
+		wall_prune
 		exit 0
 	fi
 	if [ -e "$TARGET" ]; then
 		cp "$TARGET" "$P/previous_$NAME.$(date +%s)" && log "install: saved existing nvm copy to stick"
 	fi
-	cp "$PAYLOAD" "$TARGET.tmp" && sync
-	if [ "$(md5of "$TARGET.tmp")" != "$PM" ]; then
-		rm -f "$TARGET.tmp"; sync
-		log "ABORT: copy verify failed, removed temp file"
+	if ! put_verified "$PAYLOAD" "$TARGET" "$PM" 755; then
+		log "ABORT: copy verify failed, removed temp file (old library and its wallpapers left in place)"
 		exit 1
 	fi
-	chmod 755 "$TARGET.tmp"
-	mv "$TARGET.tmp" "$TARGET" && sync
+	wall_prune
 	log "install: OK, $TARGET md5 $(md5of "$TARGET"). Reboot (car off/on) to load it."
 	;;
 uninstall)

@@ -7,8 +7,10 @@
 @   sun_tick    KeyTimer::handleTimeout's epilogue (`add sp,#0xc; pop {r4,r5,pc}`, 20 Hz) becomes
 @               `b.w sun_tick`. Every 200 ticks (~10 s) it runs sun_check, then does the epilogue.
 @   ill_filter  McuCallback::updateSystemILLActivation's first instruction (`push.w {r4-r11,lr}`)
-@               becomes `b.w ill_filter`. Real headlight (ILL) events are dropped; calls made by
-@               sun_check (state.from_sun = 1) run the original function.
+@               becomes `b.w ill_filter`. Real headlight (ILL) events are dropped; only the call
+@               made by sun_check runs the original function. It is recognised by its return
+@               address (lr == ret_ill | 1), not by a shared flag, so an MCU event arriving on
+@               another thread while sun_check is inside the call is still dropped.
 @ sun_check reads the wall clock (the unit has no TZ, so toTime_t() is local wall time in seconds),
 @ looks up today's sunrise/sunset (minutes of the day) and, when the wanted state changes (or during
 @ the first `boot_left` checks after start), calls updateSystemILLActivation(want) exactly as a
@@ -20,7 +22,7 @@
 @   LIT_*  : PC-relative offset word = target - (ANC_* + 4)
 @
 @ State block (RW, appended to the data segment by the patcher):
-@   +0 u8 from_sun   +1 u8 last_want (0 day, 1 night, 0xff none)   +2 u16 tick
+@   +0 u8 unused (was from_sun)   +1 u8 last_want (0 day, 1 night, 0xff none)   +2 u16 tick
 @   +4 u8 boot_left  +8 table[366] of {u16 sunrise_min, u16 sunset_min} in local clock time
 @   night = minute < sunrise or minute >= sunset (polar day: 0/1440, polar night: 1440/0)
 
@@ -113,8 +115,6 @@ edge:
 apply:
 	strb	r0, [r4, #1]
 	mov	r1, r0			@ bool ill
-	movs	r2, #1
-	strb	r2, [r4, #0]		@ from_sun = 1
 	ldr	r0, LIT_GOT_MCUCB
 ANC_GOT_MCUCB:
 	add	r0, pc
@@ -122,20 +122,17 @@ ANC_GOT_MCUCB:
 	ldr	r0, [r0]		@ this (not used by the callee)
 CALL_ILL:
 	.inst.w	0xf000f800		@ bl McuCallback::updateSystemILLActivation
-	movs	r2, #0
-	strb	r2, [r4, #0]		@ from_sun = 0
+ret_ill:				@ ill_filter lets a call through only if it returns here
 out:
 	add	sp, #12
 	pop	{r4, r5, r6, r7, pc}
 
 	.thumb_func
 ill_filter:
-	ldr	ip, LIT_STATE_FILTER
-ANC_STATE_FILTER:
-	add	ip, pc
-	ldrb.w	ip, [ip]
-	cmp.w	ip, #0
-	beq	drop
+	adr.w	ip, ret_ill
+	orr	ip, ip, #1		@ bl from Thumb code sets lr = return address | 1
+	cmp	lr, ip
+	bne	drop
 	push.w	{r4, r5, r6, r7, r8, r9, r10, r11, lr}	@ the instruction we replaced
 JMP_ILL_BODY:
 	.inst.w	0xf000b800		@ b.w updateSystemILLActivation + 4
@@ -146,7 +143,5 @@ drop:
 LIT_STATE_TICK:
 	.word	0
 LIT_GOT_MCUCB:
-	.word	0
-LIT_STATE_FILTER:
 	.word	0
 end:

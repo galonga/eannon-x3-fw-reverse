@@ -13,9 +13,11 @@ x3patch/payload/libinfomodule.so
 x3patch/payload/wallpaper/wp3.png (+ .md5)   optional: wallpaper files the build points at (FINDINGS 19.5)
 x3patch/log.txt         written by the unit
 ```
-With `payload/wallpaper/`, `install` first copies each file (md5 checked against its `.md5`, via a temp file) to
-`/media/flash/nvm/wallpaper/` and removes files there that the payload no longer has; any failure aborts before the
-library is touched. A payload without the folder removes `/media/flash/nvm/wallpaper/`, and `uninstall` removes it too.
+With `payload/wallpaper/`, `install` first copies each missing or changed file (md5 checked against its `.md5`, via a
+temp file) to `/media/flash/nvm/wallpaper/`; any failure aborts before the library is touched. Files the payload no
+longer has are removed only after the new library is in place (a failed library copy leaves the old one with its
+pictures). One free-space check covers the wallpapers and the library, counting only files not already installed.
+A payload without the folder removes `/media/flash/nvm/wallpaper/`, and `uninstall` removes it too.
 `patch.sh` refuses to install unless the unit's stock library matches a supported firmware
 and matches the payload's target stock build (`payload/libinfomodule.so.stock_md5`, defaulting
 to `X3_20250718` for legacy sticks):
@@ -29,7 +31,7 @@ to `X3_20250718` for legacy sticks):
 | string fixes only (FINDINGS 11) | `c8fceef18c51ab983634744470663672` |
 | patch B + string fixes | `573843500395e13431fde51d2d5f1422` |
 | patch C (day/night, FINDINGS 15.8) on the installed B + strings payload | `13dc16cefa948c1cc9914a15ef6560b2` (accepted via its `.md5` sidecar; build with `tools/apply_daynight.py`). The md5 depends on the string tables: a from-stock build with `tools/build_payload.py --daynight` and `tables_final.json` gives `cf3cb416b72f7fb4d576e95095c2b7a7` (same code, different string bytes). The language build is a separate task |
-| B + strings + C + day/night by sun (FINDINGS 20; `tools/sun_daynight.py` or the patcher card) | depends on place and options (Berlin, defaults: `050b2630bcd8e14f02fc77ef9c6d07eb`); accepted via its `.md5` sidecar. *Not run on the unit* |
+| B + strings + C + day/night by sun (FINDINGS 20; `tools/sun_daynight.py` or the patcher card) | depends on place and options (Berlin, defaults: `c830ac838bdd59641db9b35d0eb3da86`; `050b2630…` before v1.9.1); accepted via its `.md5` sidecar. *Not run on the unit* |
 
 ### `X3_20250812` / Aug 12 2025 `7047-XBB_UI02` (stock `6a5ce057b32f19576dfd8b60645d3923`, FINDINGS 18.2; *assembly, untested on unit*)
 
@@ -72,9 +74,14 @@ Launcher mapped), look at the reverse view: lines should sit 40 px higher. Rever
 `reskin/reskin.sh` installs recoloured UI libraries as `/media/flash/nvm/libsetupviews.so.1`,
 `/media/flash/nvm/libcomwidgets.so.1` and `/media/flash/nvm/libcomviews.so.1` (own `mode`/`log.txt`). It also saves
 `libhomelauncher.so` to `reskin/stock/` (read only: the home icons are built from it) and logs whether Launcher has it mapped. Background: `docs/discoveries/ui-resources.md`,
-descriptor `patches/reskin-amber.json`. Only payload files present on the stick are installed, so test in stages.
+descriptor `patches/reskin-amber.json`. The stick's `payload/` is the wanted state: install copies what is there and removes
+our nvm copies of the libraries that are not (options turned off), so test in stages by putting only one payload there.
+The two EQ libraries are installed together or not at all (a failed second copy rolls the first back).
 The same script also carries the random-shuffle fix, `/media/flash/nvm/libapis.so.1` (code only, `patches/shuffle-random.json`,
-`docs/discoveries/shuffle.md`); `guideline/guideline.sh` installs the same file, so use one or the other. It also carries
+`docs/discoveries/shuffle.md`); `guideline/guideline.sh` installs the same file, so use one or the other; `reskin.sh` never replaces or removes an nvm
+`libapis.so.1` that is not its own (it logs an ABORT / "left in place"). Its own = the md5 recorded in
+`/media/flash/nvm/reskin.owned` (one `<soname> <md5>` line per library it installed, cleared on removal) or one of
+the patcher's builds listed in the script (for installs made before the record existed). It also carries
 the audio fixes (`docs/discoveries/audio-fixes.md`): filter off and DPS off in the same `libapis.so.1`, and the EQ User
 curve in `libcomeqviews.so.1` + `libcomdspviews.so.1`.
 The USB patcher GUI (`tools/patcher`, Step 2 "Amber Theme" cards) builds and writes these too, with the same engine.
@@ -106,5 +113,7 @@ Launcher maps):
 1. `payload/` holds only `libsetupviews.so.1` + `.md5`. Affects Settings (and `libmediaviews`). Look at Settings.
 2. Add `libcomwidgets.so.1` + `.md5`. Launcher itself links it, so check the UI comes up; list highlights turn amber.
 3. Add `libcomviews.so.1` + `.md5` (home icons). Launcher links it too; the white home tile symbols should be amber.
-Revert: `mode`=`uninstall`, plug in, reboot. Needs the `gemn_auto.sh` line `[ -f "$USB/reskin/reskin.sh" ] && sh "$USB/reskin/reskin.sh"`
+Revert: `mode`=`uninstall`, plug in, reboot. To remove only some libraries, list their sonames (one per line) in
+`reskin/uninstall.list`; the patcher's Undo page writes it (groups: amber theme = the three UI libraries, `libapis.so.1`,
+the EQ pair, which always goes together). Needs the `gemn_auto.sh` line `[ -f "$USB/reskin/reskin.sh" ] && sh "$USB/reskin/reskin.sh"`
 (already in `tools/usb-diag/gemn_auto.sh`). **Do not combine with another new nvm-override test**, so a problem can be pinned on one change.

@@ -42,9 +42,11 @@ switch is an hour off.
   sunrise/sunset. For the first 6 checks after start (~1 min) it always applies, because the boot code
   (`loadSystemSettings` tail) may set night from the live ILL.
 - **Headlights ignored ("sun only", owner's choice):** the first instruction of `updateSystemILLActivation`
-  (`push.w {r4-r11,lr}`) becomes `b.w ill_filter`; real ILL events return at once, calls from sun_check (state byte
-  `from_sun` = 1) run the original body. Note this also stops the headlight edge from re-sending the key-light colour.
-- **Where:** code (244 bytes) at 0x41ef1d44, after patch C's 24-byte cave, in the MCU-reset branch patch B makes dead
+  (`push.w {r4-r11,lr}`) becomes `b.w ill_filter`; real ILL events return at once; only sun_check's own call runs the
+  original body. Since v1.9.1 it is recognised by its return address (`lr == ret_ill|1`), not by a shared `from_sun`
+  byte, so an MCU event on another thread during the sun's call is still dropped (the installed `f1cc408d…` build
+  still uses the byte). Note this also stops the headlight edge from re-sending the key-light colour.
+- **Where:** code (228 bytes; 244 before v1.9.1) at 0x41ef1d44, after patch C's 24-byte cave, in the MCU-reset branch patch B makes dead
   (0x41ef1d2c..0x41ef1f24, 480 bytes; no branch from outside lands inside it). So it **needs patch B**; patch C is optional.
   State (flags, tick, boot counter) and the 366 x (sunrise, sunset) table (1472 bytes) are appended to the RW segment
   after `.bss`, the same way the language strings are (shared helper `_rw_append`).

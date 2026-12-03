@@ -26,6 +26,7 @@ from ..core.squashfs import FirmwareError, StockLibraryResult, load_spapp_files,
 from ..core.stick_inspector import StickStatus, export_safe_diagnostics_zip, inspect_usb_stick
 from ..core.usb_drives import DriveInfo, inspect_target_folder, list_usb_drives
 from ..core.usb_writer import (
+    RESKIN_UNDO_GROUPS,
     UsbWriteError,
     WriteResult,
     clear_wifi40_auto_undone,
@@ -135,7 +136,7 @@ class X3PatcherApp(ctk.CTk):
         self.var_read_extras = ctk.BooleanVar(value=False)
         self.var_undo_lib = ctk.BooleanVar(value=True)
         self.var_undo_wifi40 = ctk.BooleanVar(value=True)
-        self.var_undo_reskin = ctk.BooleanVar(value=True)
+        self.var_undo_reskin = {g: ctk.BooleanVar(value=True) for g in RESKIN_UNDO_GROUPS}
 
         self._nav_buttons: dict[str, ctk.CTkButton] = {}
         self._pages: dict[str, ctk.CTkScrollableFrame] = {}
@@ -765,32 +766,25 @@ class X3PatcherApp(ctk.CTk):
             row=0, column=0, padx=16, pady=(14, 10), sticky="w"
         )
 
-        ctk.CTkCheckBox(
-            card,
-            text="Uninstall Library Patches (Emperor Restore, Day/Night ILL, UI Strings)\n"
-            "Deletes /media/flash/nvm/libinfomodule.so so the unit loads the untouched stock library.",
-            variable=self.var_undo_lib,
-            font=ctk.CTkFont(size=13),
-        ).grid(row=1, column=0, padx=16, pady=(4, 12), sticky="w")
-
-        ctk.CTkCheckBox(
-            card,
-            text="Undo Wi-Fi 40 MHz (wifi40)\n"
-            "Removes the ht_capab line from /media/flash/nvm/softap.conf to return to stock 20 MHz.",
-            variable=self.var_undo_wifi40,
-            font=ctk.CTkFont(size=13),
-        ).grid(row=2, column=0, padx=16, pady=(4, 12), sticky="w")
-
-        ctk.CTkCheckBox(
-            card,
-            text="Remove Amber Theme (reskin)\n"
-            "Deletes libsetupviews.so.1 / libcomwidgets.so.1 from /media/flash/nvm to return to the stock blue UI.",
-            variable=self.var_undo_reskin,
-            font=ctk.CTkFont(size=13),
-        ).grid(row=3, column=0, padx=16, pady=(4, 14), sticky="w")
+        undo_items = [
+            (self.var_undo_lib,
+             "Library patches in libinfomodule.so: Emperor / DSP restore (B), Day/Night by headlights (C), "
+             "Day/Night by sunrise & sunset, UI strings, wallpaper picker slots\n"
+             "Deletes /media/flash/nvm/libinfomodule.so and /media/flash/nvm/wallpaper/. These share one file, so to "
+             "drop only some of them build a new install stick in Step 2 without them."),
+            (self.var_undo_wifi40,
+             "Wi-Fi 40 MHz (wifi40)\n"
+             "Removes the ht_capab line from /media/flash/nvm/softap.conf to return to stock 20 MHz."),
+            *((self.var_undo_reskin[g], group.label) for g, group in RESKIN_UNDO_GROUPS.items()),
+        ]
+        for i, (var, text) in enumerate(undo_items, 1):
+            ctk.CTkCheckBox(card, text=text, variable=var, font=ctk.CTkFont(size=13)).grid(
+                row=i, column=0, padx=16, pady=(4, 12 if i < len(undo_items) else 14), sticky="w"
+            )
+        row = len(undo_items) + 1
 
         info = ctk.CTkFrame(card, fg_color=SUCCESS_BG, corner_radius=8)
-        info.grid(row=4, column=0, padx=16, pady=(0, 14), sticky="ew")
+        info.grid(row=row, column=0, padx=16, pady=(0, 14), sticky="ew")
         ctk.CTkLabel(
             info,
             text="Emergency recovery note: The USB autorun hook runs from Linux mdev independently of the Launcher UI. "
@@ -810,7 +804,7 @@ class X3PatcherApp(ctk.CTk):
             fg_color=("#b91c1c", "#dc2626"),
             hover_color=("#991b1b", "#b91c1b"),
             command=self._prepare_uninstall_stick,
-        ).grid(row=5, column=0, padx=16, pady=(0, 16), sticky="e")
+        ).grid(row=row + 1, column=0, padx=16, pady=(0, 16), sticky="e")
 
         return page
 
@@ -1217,8 +1211,8 @@ class X3PatcherApp(ctk.CTk):
             return
         u_lib = self.var_undo_lib.get()
         u_wifi = self.var_undo_wifi40.get()
-        u_reskin = self.var_undo_reskin.get()
-        if not u_lib and not u_wifi and not u_reskin:
+        groups = [g for g, var in self.var_undo_reskin.items() if var.get()]
+        if not u_lib and not u_wifi and not groups:
             messagebox.showwarning("Nothing Selected", "Select at least one item to uninstall / undo.")
             return
 
@@ -1228,7 +1222,7 @@ class X3PatcherApp(ctk.CTk):
                 uninstall_lib=u_lib,
                 undo_wifi40=u_wifi,
                 progress=lambda msg: self.after(0, lambda m=msg: self._status_label.configure(text=m)),
-                undo_reskin=u_reskin,
+                reskin_groups=groups,
             )
 
         self._run_bg("Writing uninstall / recovery USB stick...", work, self._on_write_complete)

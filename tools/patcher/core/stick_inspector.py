@@ -329,9 +329,7 @@ def export_safe_diagnostics_zip(
             "reskin/log.txt",
             "reskin/mode",
             "reskin/payload/BUILD.txt",
-            "reskin/payload/libsetupviews.so.1.md5",
-            "reskin/payload/libcomwidgets.so.1.md5",
-            "reskin/payload/libcomviews.so.1.md5",
+            *(f"reskin/payload/{name}.md5" for name in SPAPP_PATHS),  # every library reskin.sh installs
             "diag/runs.txt",
         ]
         for rel in top_files:

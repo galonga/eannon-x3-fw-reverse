@@ -357,7 +357,6 @@ def _apply_sun(d: bytearray, fw: FirmwareProfile, cfg: SunConfig) -> tuple[bytea
     put("JMP_ILL_BODY", _thumb_b(at("JMP_ILL_BODY"), sc.ill_func + 4))
     for lit, anc, target in (
         ("LIT_STATE_TICK", "ANC_STATE_TICK", state_va),
-        ("LIT_STATE_FILTER", "ANC_STATE_FILTER", state_va),
         ("LIT_GOT_MCUCB", "ANC_GOT_MCUCB", sc.got_mcu_callback),
     ):
         put(lit, struct.pack("<I", (target - (at(anc) + 4)) & 0xFFFFFFFF))

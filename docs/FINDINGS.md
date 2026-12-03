@@ -1092,7 +1092,8 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   0x41f39554. *assembly*
 - **Cave:** 0x41ef1d44..0x41ef1f24 (after patch C's 24 bytes at 0x41ef1d2c), inside the RstMemory branch that patch B
   makes dead; no branch from outside the range targets it. *assembly (scan of all branches in the text)*
-- **Build (Berlin, B + C + strings + sun):** md5 `050b2630bcd8e14f02fc77ef9c6d07eb`, 743420 bytes, state block
+- **Build (Berlin, B + C + strings + sun):** md5 `050b2630bcd8e14f02fc77ef9c6d07eb` (v1.9.1 filter: `c830ac83…`;
+  B + strings + sun `acaf0ad0…`), 743420 bytes, state block
   0x41f6bc40 (appended to the RW segment after `.bss`); hooks `b.w` into the cave, literals resolve to the state block
   and GOT slot; text bytes differ only at the cave, both hooks, patch B/C and the ELF/program headers. Existing builds
   (B-only `fae35255…`, B+C+strings `cf3cb416…`) are byte-identical after the RW-append refactor. *parsed (tests)*
@@ -1150,3 +1151,38 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   `setDpsUserGain` 0x41d45760 -> `bx lr`. *assembly*
 - `libapis.so.1` with shuffle + filter + DPS: `9f6fd347…`; without shuffle `65e83405…`. *parsed (tests)*
 - **Not verified:** nothing of 22 has run on the unit; that type 0 on band 19 is accepted.
+
+## 23. Screen brightness after a power cycle (2026-12-03, static analysis + earlier snapshots)
+- **Save path works.** Pull-down slider (`libcomviews` `springframeForm`, item 2): dragging calls `SetupExec::exec_system_dimmer`
+  (sets the level, no save); `valueSaveSlot` (on release) and the +/- buttons (`adjustControlChangeSlot` -> `valueSaveSlot`) call
+  `exec_dimmer(int)` @ 0x41eedcc4, which saves `setupDimmerLevel` (`panel.DimmerLevel`). No other library calls the dimmer setters. *decompiler + nm*
+- Each `DataSaveControl::saveSettingData` (libsysset 0x425db794) builds a `QSettings`, `setValue`, and destroys it, so the INI file is
+  rewritten at once; no `fsync` (5.1), YAFFS2 then decides when it reaches NAND. *assembly*
+- **Restore path works** with patch B: `loadSystemSettings` 0x41ef1fec `exec_dimmer(systemDimmer())` (0 -> default), then
+  `exec_dimmer_state_only(saved state)`. Stock RstMemory path (dead with B) did `exec_dimmer(default)` = brightness reset. *assembly*
+- **What changes the saved value:** `panel.DimmerLevel` is the level in effect, not the user's choice. Every day/night switch
+  (`exec_dimmer_state` 0x41eee2e0; also `change_dimmer_state` 0x41eee538, the top-bar backlight tip) takes `systemDimmerValue()`, night =
+  value/2 (0x41eee3b6, rounds down), day = value*2 capped at 0x20 (0x41eee3be), sets it and **saves** both `setupDimmerLevel` and
+  `setupDimmerState` (keys resolved from the GOT, 0x41eee4dc/0x41eee530). *assembly*
+- All callers of `exec_dimmer_state` are guarded by `getSystemDimmerState()` (`updateSystemILLActivation` 0x41ef363c / 0x41ef36e8,
+  boot tail 0x41ef2106), so no repeated halving. *assembly*
+- Consequences: (1) a level set at night above 16 comes back as 16 after one day (cap), a level set in the day comes back halved at night;
+  odd levels lose 1 per round trip. (2) With the sun hook (20) the first switch after a boot that crosses sunrise/sunset rescales
+  and saves at once, which looks like "not saved". (3) Patch C's restore (`exec_dimmer_state(0xa5)` then the tail's `0xa6`) did the
+  same cap at every night boot.
+- Snapshots: October 32 (day) / 16 (night); every 2026-12-02 snapshot `DimmerLevel=1`, `DimmerState=true`, already at 13:35, before the
+  sun install. *runtime (keys only)*. How the level reached 1 is not shown by the data (user setting or rounding are both possible).
+- **Not verified:** that the owner's symptom is (1)/(2) and not a write lost to a power cut within seconds of the change.
+
+## 24. Stick script fixes from code review (2026-12-03, host tests only)
+- `reskin.sh`: the payload dir is the wanted state. Install removes our nvm copies of sonames with no payload; nvm
+  `libapis.so.1` is only replaced or removed when it is ours: md5 recorded in `nvm/reskin.owned` at install, or one of
+  the 7 current patcher builds (`RESKIN_APIS_MD5`, for older installs); guideline's copy stays; `libcomeqviews` + `libcomdspviews` are checked together and installed both or neither, a failed second
+  copy rolls the first back. A stick with nothing from the reskin card leaves the unit's reskin alone (`mode=status`).
+- `patch.sh`: wallpapers are added before the library and pruned only after it is in place (a failed library copy
+  no longer leaves the old library without its pictures); one space check covers wallpapers + library and counts only
+  files not already installed.
+- `sun_cave.S` `ill_filter`: passes a call only when `lr` is the sun's own return address (`ret_ill`), replacing the
+  shared `from_sun` byte (race with an MCU event on another thread). Cave 244 -> 228 bytes; Berlin B+C+strings+sun
+  `c830ac838bdd59641db9b35d0eb3da86`. *assembly + tests*
+- Diagnostics export includes the md5 sidecars of all six reskin libraries.

@@ -112,6 +112,12 @@ Next: (1) add the read-only diagnostic from FINDINGS 15.6 and capture a lights-o
 - There is no DPS control in the UI, and DPS is compiled out of `libadriver` (`AUDIF_DpsCmd` always fails), so no
   config can enable it. Built: the two `AudioControl` DPS setters return at once (`patches/dps-off.json`).
 
+## Bug 6: screen brightness "not saved" (analysed, FINDINGS 23; no fix built)
+- Saving and restoring work; the saved level is rescaled (/2 night, x2 capped 32 day) and re-saved at each day/night switch.
+- Candidate fix (libinfomodule, nvm copy with B + sun): keep the user's day level in `panel.DimmerLevel` and derive night
+  as level/2 without saving it in `exec_dimmer_state`/`change_dimmer_state`. Needs the owner's choice first.
+- First check on the unit: set a level, wait 10 s, power cycle, read `panel.DimmerLevel`/`DimmerState` from a snapshot.
+
 ## Wireless Android Auto link quality (HT40 done, FINDINGS 12)
 Evidence: FINDINGS 8.5. The AP runs 5 GHz ch149 at **HT20** (802.11n, 72 Mbps PHY).
 802.11ac isn't available: the shipped hostapd lacks `CONFIG_IEEE80211AC`, and putting

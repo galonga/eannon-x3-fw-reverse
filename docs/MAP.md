@@ -143,7 +143,7 @@ delay).
 | MCU 0x37 detect handler | `mcusrv` `FUN_000139fc` (file 0x139fc) |
 | ILL/brake edge detector, shadow 0x41dc680c | `libapis` `MCUControlPrivate::updateSystemDetectState` 0x41d5f5a8; `DetectIll` 0x41d5f294 |
 | ILL consumer (dimmer state, AA/CP night sigs) | `libinfomodule` `McuCallback::updateSystemILLActivation` 0x41ef35d0 |
-| Dimmer state set / persist | `SetupExec::exec_dimmer_state` 0x41eee2e0, `exec_dimmer_state_only` 0x41eea68c, `systemDimmerState` 0x41eea5d0 |
+| Dimmer state set / persist | `SetupExec::exec_dimmer_state` 0x41eee2e0, `exec_dimmer` 0x41eedcc4 (level + save), `exec_system_dimmer` 0x41eeddf8 (no save), `change_dimmer_state` 0x41eee538, `exec_dimmer_state_only` 0x41eea68c, `systemDimmerState` 0x41eea5d0 |
 | Boot restore + night-only tail | `SetupExec::loadSystemSettings` 0x41ef1cd0 |
 | Keys | `setupDimmerState`, `setupDimmerLevel`, `setupIllCtrl` (INI `.DimmerState`, `.DimmerLevel`, `.IllCtrl`) |
 | 50 ms heartbeat (sun hook) | `KeyTimer::handleTimeout` 0x41ef83b4, epilogue 0x41ef8436 (FINDINGS 20) |

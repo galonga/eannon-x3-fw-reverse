@@ -130,11 +130,18 @@ class TestWallpaperStickAndScript(unittest.TestCase):
         (unit / "proc/uptime").write_text("42.0 40.0\n")
         return unit
 
-    def _run(self, td: Path, usb: Path, unit: Path) -> tuple[int, str]:
+    def _run(self, td: Path, usb: Path, unit: Path, free_kb: int | None = None) -> tuple[int, str]:
         shim = td / "bin"
         shim.mkdir(exist_ok=True)
-        (shim / "pidof").write_text("#!/bin/sh\nexit 0\n")
-        (shim / "pidof").chmod(0o755)
+        df = shim / "df"
+        if free_kb is not None:   # fake a nearly full nvm
+            df.write_text(f"#!/bin/sh\necho 'Filesystem 1K-blocks Used Available'\necho 'nvm 1 1 {free_kb}'\n")
+            df.chmod(0o755)
+        elif df.exists():
+            df.unlink()
+        for tool in ("pidof", "sync"):   # no processes; sync after every log line is slow on the host
+            (shim / tool).write_text("#!/bin/sh\nexit 0\n")
+            (shim / tool).chmod(0o755)
         if shutil.which("md5sum") is None:
             (shim / "md5sum").write_text(
                 f"#!/bin/sh\n[ -f \"$1\" ] || exit 1\n{sys.executable} -I -c \"import hashlib,sys; "
@@ -190,6 +197,41 @@ class TestWallpaperStickAndScript(unittest.TestCase):
             self.assertEqual(rc, 0, log)
             self.assertFalse((nvm / "wallpaper").exists())
             self.assertFalse((nvm / "libinfomodule.so").exists())
+
+    def test_failed_library_copy_keeps_the_old_wallpapers(self) -> None:
+        with tempfile.TemporaryDirectory() as t:
+            td = Path(t)
+            usb, unit = td / "usb", self._unit(td)
+            usb.mkdir()
+            nvm = unit / "media/flash/nvm"
+            prepare_install_stick(usb, PatchSelection(True, True, True, wallpapers=self.walls), self.stock)
+            rc, log = self._run(td, usb, unit)
+            self.assertEqual(rc, 0, log)
+            before = hashlib.md5((nvm / "libinfomodule.so").read_bytes()).hexdigest()
+            # a different library without wallpapers, whose copy fails: the old library still points at them
+            prepare_install_stick(usb, PatchSelection(True, False, True), self.stock)
+            (nvm / "libinfomodule.so.tmp").mkdir()
+            rc, log = self._run(td, usb, unit)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("ABORT: copy verify failed", log)
+            self.assertEqual(hashlib.md5((nvm / "libinfomodule.so").read_bytes()).hexdigest(), before)
+            self.assertEqual(sorted(p.name for p in (nvm / "wallpaper").iterdir()), ["wp3.png", "wp4.png"])
+
+    def test_space_check_counts_only_what_is_copied(self) -> None:
+        with tempfile.TemporaryDirectory() as t:
+            td = Path(t)
+            usb, unit = td / "usb", self._unit(td)
+            usb.mkdir()
+            prepare_install_stick(usb, PatchSelection(True, True, True, wallpapers=self.walls), self.stock)
+            rc, log = self._run(td, usb, unit, free_kb=100)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("ABORT: need", log)                        # library + wallpapers do not fit
+            self.assertFalse((unit / "media/flash/nvm/wallpaper").exists())
+            rc, log = self._run(td, usb, unit)
+            self.assertEqual(rc, 0, log)
+            rc, log = self._run(td, usb, unit, free_kb=100)        # all in place: nothing to copy, no ABORT
+            self.assertEqual(rc, 0, log)
+            self.assertIn("install: library already installed", log)
 
 
 if __name__ == "__main__":

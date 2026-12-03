@@ -14,14 +14,44 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, NamedTuple, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
-from .reskin_engine import (APIS, COMDSPVIEWS, COMEQVIEWS, COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin,
-                            stock_needed)
+from .reskin_engine import (APIS, COMDSPVIEWS, COMEQVIEWS, COMVIEWS, COMWIDGETS, SETUPVIEWS, SPAPP_PATHS,
+                            ReskinPayload, build_reskin, stock_needed)
 from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
 
-RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS, APIS, COMEQVIEWS, COMDSPVIEWS)
+RESKIN_LIBS = tuple(SPAPP_PATHS)   # every library reskin.sh installs
+
+class UndoGroup(NamedTuple):
+    libs: tuple[str, ...]
+    label: str      # Undo page checkbox (two lines)
+    summary: str    # stick summary / README line
+
+
+# what the Undo page can remove one by one (reskin.sh). One file can carry several fixes (libapis: shuffle +
+# filter + DPS; libcomviews: home icons + clock), so they go together.
+RESKIN_UNDO_GROUPS: dict[str, UndoGroup] = {
+    "theme": UndoGroup(
+        (SETUPVIEWS, COMWIDGETS, COMVIEWS),
+        "Amber theme: Settings images, list highlight, home screen icons and clock\n"
+        "Deletes libsetupviews.so.1, libcomwidgets.so.1 and libcomviews.so.1 from /media/flash/nvm (stock blue UI).",
+        "Remove the amber theme (Settings images, list highlight, home icons, home clock): "
+        "libsetupviews.so.1, libcomwidgets.so.1, libcomviews.so.1"),
+    "apis": UndoGroup(
+        (APIS,),
+        "Random shuffle play, DSP high/low-pass 'off' fix, DPS calls off\n"
+        "Deletes /media/flash/nvm/libapis.so.1 (one file for all three). A reverse guide-line copy from the "
+        "guideline test script is left alone.",
+        "Remove random shuffle + DSP filter-off + DPS-off fixes: libapis.so.1 "
+        "(a reverse guide-line copy installed by guideline.sh is left alone)"),
+    "eq": UndoGroup(
+        (COMEQVIEWS, COMDSPVIEWS),
+        "EQ User curve kept when a preset is chosen\n"
+        "Deletes libcomeqviews.so.1 and libcomdspviews.so.1 from /media/flash/nvm (always both).",
+        "Remove the EQ User curve fix: libcomeqviews.so.1 + libcomdspviews.so.1 (the saved audio.EQ.user key stays, unused)"),
+}
+assert sorted(n for g in RESKIN_UNDO_GROUPS.values() for n in g.libs) == sorted(RESKIN_LIBS)
 
 
 class UsbWriteError(RuntimeError):
@@ -57,6 +87,16 @@ def _write_base_scripts(root: Path) -> list[str]:
         _write_lf(path, content)
         written.append(str(path.relative_to(root)))
     return written
+
+
+def _set_reskin_uninstall_list(root: Path, names: Optional[list[str]]) -> None:
+    """reskin/uninstall.list: the sonames a `mode=uninstall` run removes; absent = all of them."""
+    p = root / "reskin" / "uninstall.list"
+    if names is None:
+        if p.exists():
+            p.unlink()
+    else:
+        _write_lf(p, "".join(f"{n}\n" for n in names))
 
 
 def _clear_reskin_payload(root: Path, keep: tuple[str, ...] = ()) -> None:
@@ -142,6 +182,7 @@ def prepare_read_from_car_stick(
     _write_lf(root / "x3patch" / "mode", "status\n")
     _write_lf(root / "wifi40" / "mode", "status\n")
     _write_lf(root / "reskin" / "mode", "status\n")
+    _set_reskin_uninstall_list(root, None)
     written.extend(["x3patch/mode", "wifi40/mode", "reskin/mode"])
     written.extend(_set_extras_flag(root, diag_extras))
 
@@ -288,6 +329,7 @@ def prepare_install_stick(
             progress("Copying amber theme libraries to USB stick...")
         written.extend(_write_reskin_payload(root, reskin))
         _write_lf(root / "reskin" / "mode", "install\n")
+        _set_reskin_uninstall_list(root, None)
         if selection.reskin_settings:
             summary.append("Amber theme (experimental): Settings images recoloured to amber / graphite (libsetupviews)")
         if selection.reskin_highlight:
@@ -316,9 +358,15 @@ def prepare_install_stick(
             summary.append("DSP high/low-pass 'off' sent as through (experimental, libapis)")
         if selection.dps_off:
             summary.append("Dead DPS/Bongiovi calls skipped (experimental, libapis)")
+        summary.append(
+            "Amber theme / audio fix libraries not selected here are removed from the unit "
+            "(the stick installs exactly this set)"
+        )
     else:
+        # nothing from the reskin card: leave whatever is installed alone (as x3patch does without a payload)
         _clear_reskin_payload(root)
         _write_lf(root / "reskin" / "mode", "status\n")
+        summary.append("Amber theme / audio fixes: not changed on the unit (use Undo to remove them)")
     written.append("reskin/mode")
 
     if selection.wifi40:
@@ -354,9 +402,17 @@ def prepare_uninstall_stick(
     uninstall_lib: bool = True,
     undo_wifi40: bool = True,
     progress: Optional[Callable[[str], None]] = None,
-    undo_reskin: bool = True,
+    reskin_groups: Optional[Iterable[str]] = None,
 ) -> WriteResult:
-    """Prepare a recovery/uninstall USB stick that removes selected overrides."""
+    """Prepare a recovery/uninstall USB stick that removes selected overrides.
+
+    `reskin_groups` picks keys of RESKIN_UNDO_GROUPS: None = all of them, empty = leave reskin alone.
+    """
+    groups = list(RESKIN_UNDO_GROUPS) if reskin_groups is None else list(dict.fromkeys(reskin_groups))
+    unknown = [g for g in groups if g not in RESKIN_UNDO_GROUPS]
+    if unknown:
+        raise UsbWriteError(f"Unknown reskin undo group(s): {', '.join(unknown)}")
+    undo_reskin = bool(groups)
     if not uninstall_lib and not undo_wifi40 and not undo_reskin:
         raise UsbWriteError("Select at least one patch to uninstall/undo.")
     root = Path(usb_root)
@@ -370,22 +426,31 @@ def prepare_uninstall_stick(
     _write_lf(root / "wifi40" / "mode", "undo\n" if undo_wifi40 else "status\n")
     _write_lf(root / "reskin" / "mode", "uninstall\n" if undo_reskin else "status\n")
     written.extend(["x3patch/mode", "wifi40/mode", "reskin/mode"])
+    all_groups = undo_reskin and len(groups) == len(RESKIN_UNDO_GROUPS)
+    if undo_reskin and not all_groups:
+        _set_reskin_uninstall_list(root, [n for g in groups for n in RESKIN_UNDO_GROUPS[g].libs])
+        written.append("reskin/uninstall.list")
+    else:
+        _set_reskin_uninstall_list(root, None)
     _set_extras_flag(root, False)
 
     summary: list[str] = []
     if uninstall_lib:
-        summary.append("Remove /media/flash/nvm/libinfomodule.so (restores stock Emperor/Day-Night/UI strings)")
+        summary.append(
+            "Remove /media/flash/nvm/libinfomodule.so and /media/flash/nvm/wallpaper (restores stock Emperor restore, "
+            "Day/Night, UI strings, wallpaper picker)"
+        )
     if undo_wifi40:
         summary.append("Remove ht_capab from /media/flash/nvm/softap.conf (restores stock 20 MHz Wi-Fi AP)")
     if undo_reskin:
-        summary.append("Remove the amber theme libraries from /media/flash/nvm (restores the stock blue UI)")
+        summary.extend(RESKIN_UNDO_GROUPS[g].summary for g in groups)
 
     steps = [
         "Safely eject this USB stick from your computer.",
         "Turn on your car / Eanon X3 head unit (this works even if the UI screen failed to start).",
         "Plug the USB stick into the X3's USB port and wait 45 seconds.",
         "Unplug the USB stick, turn the car completely off, wait ~1 minute for a cold boot, then turn it back on.",
-        "Your head unit is now back to stock. You can plug the stick back into your PC to verify in 'Check Status'.",
+        "The selected patches are now back to stock. You can plug the stick back into your PC to verify in 'Check Status'.",
     ]
     _write_lf(root / "README_X3_PATCHER.txt", _format_instructions_file("Uninstall / Restore Stock", summary, steps))
     written.append("README_X3_PATCHER.txt")
