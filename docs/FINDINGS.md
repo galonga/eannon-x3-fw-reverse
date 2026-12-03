@@ -973,3 +973,244 @@ Full md5 `6a5ce057b32f19576dfd8b60645d3923`, 536136 bytes (stock X3_20250718: `f
   `tools/strings/strtab.py`, `tools/apply_daynight.py` and `tools/usb-patch/x3patch/patch.sh` now key coordinates and known builds
   by stock md5 (`X3_20250718` `f00b52a7…` + `X3_20250812` `6a5ce057…`), with `libinfomodule.so.stock_md5` preventing cross-firmware
   installs. Other Aug libs (e.g. `libsetupmodule` for patch A) are not yet available to check.
+
+## 19. UI resources and the reskin route (2026-12-02, offline; detail in `docs/discoveries/ui-resources.md`)
+Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220f8dd546a0a`; stock
+`lib/module/default/libinfomodule.so` there has md5 `f00b52a739bb333307ee9a841bd02369`. *parsed*
+- No QML or `.qss` files in any partition; `spapp/resource/` holds only `logo/01.jpg`. *parsed*
+- UI images are Qt rcc entries compiled into the libraries, uncompressed, each preceded by a big-endian length
+  word: all 570 PNGs and 5 JPEGs found pass that check (`tools/rcc_extract.py --list`). Counts: libsetupviews 97,
+  libfileviews 81, libcomviews 79, libradio 75, libcomdspviews 68, libbtphone 65, libcarlifeactivity 57,
+  libhomelauncher 41 PNG + 5 JPEG, libcomeqviews 26, others fewer. *parsed*
+- rcc trees (`qInitResources_*` exports): libcomviews `dialogimages`/`tipswidget`/`springframe`, libsetupviews
+  `setupres`, libcomdspviews `dspimages`, libcomeqviews `images`, libfileviews `image`, libwallpaperviews
+  `wallpaperimages`, libmediaviews `mediaimages`, liblogoviews `logoimages`, libhomelauncher `image`, and one per
+  activity plugin. *parsed*
+- Screen is 1024x600: the five wallpapers (`:/wallpaper/wallpaper/wallpaper_1..5.jpg`, paths in
+  `libinfomodule`) are 1024x600 JPEGs at libhomelauncher file 0x36fe6, 0x43882, 0x44708, 0x57a0f, 0x59d5c. *parsed*
+- `libcomviews` registers its trees at load: `.init_array` stubs 0x41e08574 / 0x41e0859c / 0x41e085c4 `blx`
+  `qInitResources_dialogimages` / `_tipswidget` / `_springframe`. *assembly*
+- Qt 5.3.2 `qresource.cpp`: `qRegisterResourceData` appends to the root list (line 846) and
+  `QResourcePrivate::load` takes the first root that has the path (line 266). So the first registration of a
+  path wins. *source (qtbase v5.3.2)*
+- Linking: Launcher and libhomelauncher both `NEEDED` libcomviews.so.1, libcomwidgets.so.1; libhomelauncher also
+  libwallpaperviews.so.1 and libcomeqviews.so.1; libsetup (directstage) needs libsetupviews.so.1; libradio needs
+  libcomdspviews.so.1. *parsed (`objdump -p`)*
+- Consequence (*inferred, untested*): the shared view libraries can be reskinned through the nvm override, and
+  plugin images (home, radio, phone) could be shadowed by adding their paths to an nvm libcomviews resource tree.
+  Layout changes still need plugin code changes, so a reflash or bind mount.
+- Inline stylesheet colours seen in libcomviews: `rgba(15, 15, 15, 180|230|240)`, `rgba(30, 30, 30, 240)`. *strings*
+- **Home layout** (`libhomelauncher` md5 `a29d979a…`, `Ui_HomeViewForm::setupUi` Ghidra 0x246a4): 64 px `ComTipsWidget` bar;
+  clock page with 72x114 image digits at y=130 and a 5-button dock at y≈391 (108x108); app grid page of 4x2 130x130
+  `SpIconButton`s at x=100/331/563/794, y=112+0/246. All geometry is code immediates. *decompiler*
+- Tile lists at file 0x68ea4 (8 ids: 9, 0xc, 1, 3, 4, 0xf, 6, 7) and 0x68ec8 (5: 0xa, 0xb, runtime .bss 0x68ee8, 0x13, 0x18);
+  id names from `HomeWidgetBase::_app_name` (file 0x129e8) via `GetSystemString`. *parsed + assembly*
+- **Accent colour in code** is only `#41d4eb` (`libcomwidgets` `styleDelegate::paint`, `movs` immediates at file 0x1fd32,
+  stock md5 `3672ff479db9e74d0a34172ec65268bd`), `#40a1bf` (libcomviews tips bar / device select) and `#81eefc`
+  (libcomviews loading / power-on). Everything else blue is in the images. *decompiler + assembly*
+- Toolchain: Ghidra 12.2 needs Java 25+ (`application.java.min=25`); the export script is now `tools/ghidra/DecompileExport.java`.
+- **Stage 1 reskin built (not installed):** `libsetupviews.so.1` `a8a4c10f…` (pure-Python encoder, zlib 1.2.12; 39 PNGs recoloured in place, all inside `.rodata`
+  file 0x5196f-0x7e6d9, same entry offsets, same size) and `libcomwidgets.so.1` `82da33e0…` (3 bytes). Installer tested against a
+  fake unit root on the host only. *parsed*
+  The pure-Python decoder matches Pillow on all 97 stock PNGs; lossless outputs are pixel-exact to the intended recolour and the
+  6 palette ones are within 14 levels per channel (mean < 1). The USB patcher (v1.2.0) builds the same payloads. *parsed*
+
+### 19.1 Stage 1 on the unit (2026-12-02)
+- Installed both stages at once from a patcher v1.2.0 stick (`reskin/log.txt`; the unit clock reads 2025-12-02). First run
+  (uptime 25.6 s): Launcher pid 711 mapped both stock copies from `/tmp/sp/application/lib/`; the script saved the stock libraries
+  to the stick, then `install: OK` for `libsetupviews.so.1` `a8a4c10f…` and `libcomwidgets.so.1` `82da33e0…` (nvm free 14356 KB
+  before, 13556 KB after). *runtime*
+- After a cold boot (uptime 16.5 s): Launcher pid 711 maps `/tmp/sp/media/flash/nvm/libsetupviews.so.1` and
+  `/tmp/sp/media/flash/nvm/libcomwidgets.so.1`, so the nvm override works for both. The owner reports the UI is amber and works.
+  No segfault/Oops in dmesg in any of the 5 snapshots. *runtime*
+- At 16.5 s uptime Launcher has already started and linked its soname libraries, so the USB hook runs after Launcher starts.
+  Whether `libhomelauncher` is opened later (which a bind mount would need) is still unknown: the snapshots don't list
+  plugin mappings. *runtime + inferred*
+- Patcher bug found and fixed: the safe-export summary said "ABORTED" because the script's closing line contains
+  "check for ABORT lines above"; the inspector now matches only `ABORT <soname>: …` lines. *host test*
+
+### 19.2 Home icon shadow through libcomviews (2026-12-02, works on the unit)
+- All 636 rcc paths across `spapp` are unique; every stored name hash equals `qt_hash`. *parsed (`tools/rcc_tree.py`)*
+- `libcomviews` springframe root: tree file 0x56d46, names +0x292, data +0xf12, tables end 0xa688f; it already has
+  `/images`. Names/data addresses are `addw r2/r3, r1, #imm` at file 0x2e20c/0x2e210 (init) and 0x2e228/0x2e22c
+  (cleanup). *assembly*
+- Built `libcomviews.so.1` `1d6fe68e…` (zlib 1.2.12): `:/images/home_btn_setup_n|d.png` (amber glyph) added; 3
+  springframe PNGs losslessly re-encoded for room; outside the tables only those 4 halfwords differ; no dynamic
+  relocation points into the tables. *parsed*
+- Expected on the unit: the home Settings tile's gear turns amber. If it stays white, first-registration-wins does not
+  hold for this case (e.g. home loads before libcomviews registers, or pixmaps are cached). *inferred*
+- **Result:** installed 2026-12-02 18:38 (unit clock), cold boot 18:40: Launcher pid 711 maps `libcomviews.so.1` from `/media/flash/nvm` (`1d6fe68e…`) while `libhomelauncher.so` stays the stock file; owner reports the home Settings gear is amber. So the first-registered resource wins over the plugin's own copy. *runtime (reskin/log.txt) + owner*
+
+### 19.3 All white home tiles through all three libcomviews roots (2026-12-02, built, not on the unit)
+- `libcomviews` registers three roots, all from static init: dialogimages (tree file 0x330b8, adds at 0x2e184/0x2e188,
+  cleanup 0x2e1a0/0x2e1a4), tipswidget (0x517b5; 0x2e1c8/0x2e1cc, 0x2e1e4/0x2e1e8), springframe (0x56d46; 19.2). Their
+  tables are back to back up to 0xa688f; no dynamic relocation and no stored pointer outside points into them. *assembly + parsed*
+- 22 amber icons (all white tiles, `_n` and `_d`) spread 15/5/2 over springframe/dialogimages/tipswidget; 65 plain PNGs
+  re-encoded losslessly for room, the APNG untouched. Built `ce5f076813eefc66c3822cd6a1123513`; outside the tables only
+  the 12 add immediates differ; `tools/rcc_tree.py` dumps all three roots. *parsed (tests)*
+- Expected on the unit: all white home symbols amber. Relies on the same first-registration rule as 19.2 (confirmed). *inferred*
+
+### 19.4 Home clock digits in amber (2026-12-02, built, not on the unit)
+- The home clock is 13 images in `libhomelauncher`, loaded by path (`:/images/time/home_time_num_0..9.png`,
+  `_colon`, `_am`, `_pm`, strings in the library): pure white (`ffffff`/`fefeff`) with only the alpha varying, 10-24
+  colours each. *parsed + strings*
+- Tinted solid (every visible pixel becomes `#ffa000`, alpha kept) and stored as palette PNGs (8.3 KB for all 13);
+  they all go into the tipswidget root. Icons + clock: `libcomviews.so.1` `73de3727cfc390bbe5df3eef79092f96`
+  (73 PNGs re-encoded losslessly); clock only `ac4f34cdf3c7df4fe78a99b65a156621`; icons only still `ce5f0768…`. *parsed (tests)*
+- Expected on the unit: an amber clock on the home screen. Same route as 19.2/19.3. *inferred*
+
+### 19.5 Wallpaper picker slots pointed at nvm files (2026-12-02, built, not on the unit)
+- `SetupExec::getSystemWallpaperNums` (0x41ee6688) returns a constant 5. `getSystemWallpaper` (0x41ee6c9c),
+  `setSystemWallpaper` (0x41eeaf4c, `QPixmap(QString(path))` then `setBackupPixmap`) and `getWallpaperResource`
+  (0x41ee668c) index one table of 5 `char *` at file 0x8182c (relocated, `R_ARM_RELATIVE` entries at 0x29f90..)
+  pointing at the strings `:/wallpaper/wallpaper/wallpaper_1..5.jpg` (37 chars + NUL, 38-byte stride from file
+  0x4d20a). *decompiler + parsed*
+- Only `libinfomodule` holds these paths; `libwallpaperviews` (picker, `WallpaperDecode::getThumbData`) and
+  `libhomelauncher` call the `SetupExec` getters/setters, and ~20 libraries draw `getBackupPixmap`, so the wallpaper
+  is the background of most screens. *strings (dynamic symbols)*
+- Patch: rewrite slot 3 and 4 strings in place to `/media/flash/nvm/wallpaper/wp3.png` / `wp4.png|jpg` (34 chars,
+  NUL padded); the table is untouched. Built with B + C + strings: only bytes 0x4d256..0x4d2a1 differ from the same
+  build without it. Files: generated 1024x600 PNGs (Charcoal, Amber horizon) or the owner's 1024x600 JPEG/PNG;
+  `x3patch/patch.sh` installs them (md5 checked) before the library and removes them on uninstall. *parsed (tests)*
+- Not verified: what the picker/home show if a file is missing (expected: empty background, as `QPixmap` is null).
+  Slot 3 stock is a zlib-compressed rcc entry, irrelevant now. *inferred*
+
+## 20. Day/night by sunrise & sunset (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/day-night-sun.md`)
+- **No location source on the unit.** `init.rc` defines `gpsserver`/`gpsmain`/`locserver` and a `gps_start` trigger
+  (`insmod /usr/local/drivers/gps.ko`), but nothing fires it and none of those binaries or `gps.ko` are in the image.
+  *parsed.* NMEA strings in the iAP2 configs/`libnmea` are for sending location to an iPhone. *strings.* CarPlay
+  `deviceTimeUpdate` is only logged; Android Auto has no time channel (`auto-dst-region.md`). So the place is chosen in
+  the patcher (city list or lat/lon/offset).
+- **Heartbeat:** `KeyTimer::KeyTimer` (0x41ef8316) starts a 50 ms `QTimer`; `KeyTimer::handleTimeout` (0x41ef83b4) ends
+  with `add sp,#0xc; pop {r4,r5,pc}` at 0x41ef8436 (`03b0 30bd`), also reached by the `cbz` at 0x41ef842e. *assembly*
+- **Switch:** `McuCallback::updateSystemILLActivation` 0x41ef35d0 starts with `push.w {r4-r11,lr}` (`2de9 f04f`); its body
+  does not read `this` and does dimmer state, `send_mcu_ill`, key light and the CP/AA night signals (15.2). *decompiler +
+  assembly*
+- **Imports used from the cave** (ARM PLT stubs, called with `blx`; GOT slots decoded by hand and matched to `objdump -R`):
+  `QDateTime::currentDateTime` 0x41ee4344 (GOT 0x41f38bb8, result via pointer in r0), `QDateTime::toTime_t` 0x41ee5ad8
+  (GOT 0x41f3934c), `QDateTime::~QDateTime` 0x41ee4048 (GOT 0x41f38ac4). `McuCallback::mcuCallback` GOT slot
+  0x41f39554. *assembly*
+- **Cave:** 0x41ef1d44..0x41ef1f24 (after patch C's 24 bytes at 0x41ef1d2c), inside the RstMemory branch that patch B
+  makes dead; no branch from outside the range targets it. *assembly (scan of all branches in the text)*
+- **Build (Berlin, B + C + strings + sun):** md5 `050b2630bcd8e14f02fc77ef9c6d07eb` (v1.9.1 filter: `c830ac83…`;
+  B + strings + sun `acaf0ad0…`), 743420 bytes, state block
+  0x41f6bc40 (appended to the RW segment after `.bss`); hooks `b.w` into the cave, literals resolve to the state block
+  and GOT slot; text bytes differ only at the cave, both hooks, patch B/C and the ELF/program headers. Existing builds
+  (B-only `fae35255…`, B+C+strings `cf3cb416…`) are byte-identical after the RW-append refactor. *parsed (tests)*
+- **Arithmetic:** no `sdiv`/`udiv` on this core; /86400, /60 and the 1461-day cycle use reciprocal multiplies, each
+  checked exhaustively over its input range; the day index is within 1 day of the calendar 2023..2040. *host check*
+- **On the unit (2026-12-02 18:38, unit clock):** the owner installed the Berlin build B + strings + sun **without patch C** (`f1cc408d00136ee95c9f90f9ffaedb10`, BUILD.txt `patches emperor-restore daynight-sun`). After the 18:40 cold boot both `libinfomodule` copies are mapped, nvm one included. Snapshots at 18:40 show `panel.DimmerState=true`, `DimmerLevel=1`: night, as the table wants after Berlin's 15:5x sunset, but night was already stored in the four snapshots before, so this does not yet show the hook running. No transition captured. *runtime*
+- **Not verified:** that the nvm copy's `KeyTimer` is the one running (both copies are mapped, 14); thread safety of
+  calling the ILL handler from the timer; behaviour on the unit at all.
+
+## 21. Shuffle play is not random (2026-12-02, built offline, not on the unit; detail in `docs/discoveries/shuffle.md`)
+- **Where:** `MediaPlaylistNavigatorPrivate` in `libapis.so.1.0.0` (prelinked 0x41d10000). `updatePlayingInfo(bool)`
+  0x41d4dc84 calls `updateShuffle(bool)` 0x41d4d8f8 when the mode (`this+0x10`) is 3; `true` from `setPlaybackMode`
+  (0x41d4dfb8) and `_mediaCountChanged` 0x41d4dca0, `false` from `updateCurrentPos` 0x41d4dca8. The order is the
+  `QList<int>` at `this+0x18`. *assembly*
+- **Faults:** `qrand()` (PLT 0x41d36428) is never seeded (no `qsrand`/`srand` import in Launcher or any spapp lib;
+  *parsed*), so the order repeats after a start (*inferred* from Qt's documented default seed 1). Only
+  `min(getCountPerPage(), mediaCount())` entries are shuffled, `LoadPlaylist::getCountPerPage` 0x41d4e41a returns 80,
+  and `nextItemPos` 0x41d4cb8c / `previousItemPos` 0x41d4cfba reuse that one permutation for each block of 80 songs,
+  block after block. The draw loop is O(n^2) (`QListData::remove` per draw). *assembly*
+- **Imports used:** `getCountPerPage` PLT 0x41d35a24 (GOT 0x41dc5a78), `mediaCount` 0x41d372bc (GOT 0x41dc6204),
+  `QTime::currentTime` 0x41d34fc0 (GOT 0x41dc5740; `QTime` returned in r0, as at call site 0x41d474ac). Exactly five calls
+  to `getCountPerPage` in the library, all in the navigator: 0x41d4cdb8, 0x41d4d18e, 0x41d4d93a, 0x41d4db4e, 0x41d4db62.
+  *assembly (stubs decoded by hand, matched to JUMP_SLOT relocs)*
+- **Fix (`patches/shuffle-random.json`):** those five calls ask `mediaCount` instead (whole list; next/previous take the
+  existing `count <= perPage` path at 0x41d4cdbe); the fill loop appends into `this+0x18` (0x41d4d96a `2846`->`3046`); the
+  draw loop 0x41d4d97a..0x41d4da06 becomes a call to an in-place Fisher-Yates (xorshift32, seed `QTime::currentTime()` ms
+  XOR the list's heap address) with no RW state; the list `qDebug()` at 0x41d4da5a is skipped (`b 0x41d4db0c`). Build
+  `0db20b428ce8d1dbf27a9d994b0d5679`, same size, 157 bytes differ, all at those sites. *parsed (tests)*
+- **Host checks:** the cave's bytes, run in a small Thumb-2 interpreter, give exactly the Python model's permutation and
+  restore r4-r6/sp; the model is uniform (chi-square) and changes with the time. *host check*
+- **Delivery:** `/media/flash/nvm/libapis.so.1` via `tools/usb-patch/reskin/reskin.sh` (patcher v1.8.0 card "Random
+  Shuffle Play"). The `libapis` nvm override itself was proven on the unit (reverse-guideline test, 2026-10-26). The
+  2026-12-02 snapshot shows no `libapis.so.1` in nvm. *runtime*. Same file as `tools/usb-patch/guideline`.
+- **Not verified:** anything on the unit (randomness heard, next/previous, rebuild time on a large stick).
+
+## 22. Audio fixes: EQ User curve, filter off, DPS (2026-12-03, built offline, not on the unit; detail in `docs/discoveries/audio-fixes.md`)
+### 22.1 EQ User curve (corrects the fix idea in 5.4)
+- `audio.EQ.custom` is the *current* curve, not only User: boot (`libsetupmodule` `exeSetupEq` 0xa9d4) reads it
+  (key GOT 0x198f0 at 0xaa1c) and applies it with `setEqGain` (0xabba) whatever the mode, and both views save the
+  chosen preset into it (`ComEqView::btnEqRelseaseSlot` 0xacb6, `DspEQView::switchCurMode` 0x116f8). *assembly*
+- `DspEQView` is created only when the DSP EQ tab is first opened (*decompiler*), so stopping preset saves would
+  restore the User curve at boot under a preset name. User (mode 7) is read back from the same key (`readEqSetting`,
+  ComEqView 0xa490 / DspEQView 0x11318), which is the bug.
+- Fix: keep `audio.EQ.custom` as stock, also save User as `audio.EQ.user` and read User from it (fallback: stock key).
+  Cave in each library's text-segment padding (0x23848 / 0x6fd2c), sites in `patches/eq-user-curve.json`. Builds
+  libcomeqviews `78546592…`, libcomdspviews `acd5c007…` (stock `8e716bc4…` / `12a364db…`). *parsed (tests)*
+### 22.2 High-/low-pass off (Bug 4 in ROADMAP; corrects 5.9)
+- The 20-band garbage is the unused type-6 bands; those sends succeed. The 8 `set eq failed` per boot are HPF/LPF with
+  fc 0 from `SpeakerExec::onOffFilterSetting` (`libinfomodule` 0x41efa604, fc store 0x41efa650) ->
+  `AUDIF_Set_Filter` 0x41efa59c -> `AUDIF_AppCmd(1)` -> `AudioControl::setFilter` (call 0x41efa3cc). *assembly + runtime*
+- Fix in `libapis` `setFilter`: fc 0 -> type 0 "through" (0x41d4591e -> `bl` 12-byte cave at 0x41dbbb44). *assembly*
+### 22.3 DPS (Bug 5 in ROADMAP)
+- No DPS control exists in the UI; `libadriver` `AUDIF_DpsCmd` 0x1dcd0 always fails (DPS not built in). Callers:
+  `exeBongiovi` (boot) and the VBass page's `exeDpsSetting`; both ignore the result. Fix: `setDpsEnable` 0x41d454c0 /
+  `setDpsUserGain` 0x41d45760 -> `bx lr`. *assembly*
+- `libapis.so.1` with shuffle + filter + DPS: `9f6fd347…`; without shuffle `65e83405…`. *parsed (tests)*
+- **Not verified:** nothing of 22 has run on the unit; that type 0 on band 19 is accepted.
+
+## 23. Screen brightness after a power cycle (2026-12-03, static analysis + earlier snapshots)
+- **Save path works.** Pull-down slider (`libcomviews` `springframeForm`, item 2): dragging calls `SetupExec::exec_system_dimmer`
+  (sets the level, no save); `valueSaveSlot` (on release) and the +/- buttons (`adjustControlChangeSlot` -> `valueSaveSlot`) call
+  `exec_dimmer(int)` @ 0x41eedcc4, which saves `setupDimmerLevel` (`panel.DimmerLevel`). No other library calls the dimmer setters. *decompiler + nm*
+- Each `DataSaveControl::saveSettingData` (libsysset 0x425db794) builds a `QSettings`, `setValue`, and destroys it, so the INI file is
+  rewritten at once; no `fsync` (5.1), YAFFS2 then decides when it reaches NAND. *assembly*
+- **Restore path works** with patch B: `loadSystemSettings` 0x41ef1fec `exec_dimmer(systemDimmer())` (0 -> default), then
+  `exec_dimmer_state_only(saved state)`. Stock RstMemory path (dead with B) did `exec_dimmer(default)` = brightness reset. *assembly*
+- **What changes the saved value:** `panel.DimmerLevel` is the level in effect, not the user's choice. Every day/night switch
+  (`exec_dimmer_state` 0x41eee2e0; also `change_dimmer_state` 0x41eee538, the top-bar backlight tip) takes `systemDimmerValue()`, night =
+  value/2 (0x41eee3b6, rounds down), day = value*2 capped at 0x20 (0x41eee3be), sets it and **saves** both `setupDimmerLevel` and
+  `setupDimmerState` (keys resolved from the GOT, 0x41eee4dc/0x41eee530). *assembly*
+- All callers of `exec_dimmer_state` are guarded by `getSystemDimmerState()` (`updateSystemILLActivation` 0x41ef363c / 0x41ef36e8,
+  boot tail 0x41ef2106), so no repeated halving. *assembly*
+- Consequences: (1) a level set at night above 16 comes back as 16 after one day (cap), a level set in the day comes back halved at night;
+  odd levels lose 1 per round trip. (2) With the sun hook (20) the first switch after a boot that crosses sunrise/sunset rescales
+  and saves at once, which looks like "not saved". (3) Patch C's restore (`exec_dimmer_state(0xa5)` then the tail's `0xa6`) did the
+  same cap at every night boot.
+- Snapshots: October 32 (day) / 16 (night); every 2026-12-02 snapshot `DimmerLevel=1`, `DimmerState=true`, already at 13:35, before the
+  sun install. *runtime (keys only)*. How the level reached 1 is not shown by the data (user setting or rounding are both possible).
+- **Not verified:** that the owner's symptom is (1)/(2) and not a write lost to a power cut within seconds of the change.
+
+## 24. Stick script fixes from code review (2026-12-03, host tests only)
+- `reskin.sh`: the payload dir is the wanted state. Install removes our nvm copies of sonames with no payload; nvm
+  `libapis.so.1` is only replaced or removed when it is ours: md5 recorded in `nvm/reskin.owned` at install, or one of
+  the 7 current patcher builds (`RESKIN_APIS_MD5`, for older installs); guideline's copy stays; `libcomeqviews` + `libcomdspviews` are checked together and installed both or neither, a failed second
+  copy rolls the first back. A stick with nothing from the reskin card leaves the unit's reskin alone (`mode=status`).
+- `patch.sh`: wallpapers are added before the library and pruned only after it is in place (a failed library copy
+  no longer leaves the old library without its pictures); one space check covers wallpapers + library and counts only
+  files not already installed.
+- `sun_cave.S` `ill_filter`: passes a call only when `lr` is the sun's own return address (`ret_ill`), replacing the
+  shared `from_sun` byte (race with an MCU event on another thread). Cave 244 -> 228 bytes; Berlin B+C+strings+sun
+  `c830ac838bdd59641db9b35d0eb3da86`. *assembly + tests*
+- Diagnostics export includes the md5 sidecars of all six reskin libraries.
+
+## 25. Full patch set on the unit (2026-12-03, stick export `eanon-x3-diagnostics_last_patch.zip`)
+Two boots: `6b24ee18` (install run at 14:31 by the unit's clock, which reads 2025) and `48e08100` (14:34, after car off/on). *runtime + owner observation*
+- **Installed and mapped:** `x3patch` replaced the sun build `f1cc408d…` with `de39b05de3f607aa95983d40f8f490a9` (BUILD.txt: emperor-restore +
+  daynight-sun Berlin + wallpapers + `tables_final.json`, no patch C, 743420 bytes) and installed `wallpaper/wp3.png` `7ece58c3…`, `wp4.png` `bed992e3…`.
+  `reskin.sh` replaced `libcomviews` `1d6fe68e…` (Settings-tile test) with `73de3727…` (icons + clock) and added `libapis` `9f6fd347…`
+  (shuffle + filter + DPS), `libcomeqviews` `78546592…`, `libcomdspviews` `acd5c007…`. In boot `48e08100` Launcher maps all six reskin
+  libraries and `libinfomodule.so` from nvm. The stick ran the v1.9.0 scripts (no `reskin.owned` lines in the log); `9f6fd347…` is in
+  v1.9.1's `RESKIN_APIS_MD5`, so a v1.9.1 stick treats it as its own.
+- **Owner:** the wallpaper and the amber home icons work; the MP3 player shows cover art and tags (so ROADMAP's cover-art item is not a bug).
+- **Filter off as through works:** `set eq failed` 8 times in boot `6b24ee18` (stock `libapis`), 0 in `48e08100`. *runtime*
+- **DPS:** the driver's "check dps" line appears in neither boot's logcat, so the DPS fix cannot be seen in this export. *not verified*
+- **No new errors:** the error-line summary of the two boots differs only by the 8 `set eq failed`, `recv failed` counts and one
+  `init adc0_with_aec with driver failed` warning, which also appears in two 2026-12-02 snapshots before `libapis` was installed (stock noise).
+- **Not observable yet:** shuffle (qDebug does not reach logcat), the EQ User curve (`audio.EQ.user` absent: User not edited since install;
+  `system.EqMode=7` in both boots).
+- **Dimmer keys:** boot `6b24ee18` (uptime 25 s, old sun build) `DimmerState=true`, `DimmerLevel=1`; boot `48e08100` `DimmerState=false`,
+  `DimmerLevel=2`, and `system.IllCtrl=false` newly present (absent before). This matches one night -> day switch in the first boot,
+  which doubles 1 -> 2 and saves (23). Whether the sun hook or the owner (the new `IllCtrl` key suggests the dimmer settings were opened)
+  made it is not shown. *runtime (keys only)*
+
+## 26. Theme colour chosen per stick (2026-12-03, patcher v1.10.0; host tests only, detail in `docs/discoveries/ui-resources.md`)
+- `reskin_engine.build_reskin(accent=…)` and the wallpaper glow take any `rrggbb` with HSV value >= 0.45 (presets in
+  `THEME_COLOURS`). Amber output is byte-identical to v1.9.1 (checked against the stock libraries). *host build*
+- Non-amber home icons + clock do not fit libcomviews as RGBA PNGs (Teal/Red: "no room"); indexed PNGs with the same pixels
+  do (~7 KB smaller), so the shadow falls back to them only when needed. *host build*
+- Pale accents: recoloured pixels take the accent's saturation and are darkened by `0.55 + 0.45 * s`, so a White theme keeps
+  white glyphs readable on its buttons. *host build + preview images*

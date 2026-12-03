@@ -12,6 +12,7 @@ datas = [
     (str(REPO_ROOT / "tools" / "usb-diag" / "gemn_auto.sh"), "tools/usb-diag"),
     (str(REPO_ROOT / "tools" / "usb-patch" / "x3patch" / "patch.sh"), "tools/usb-patch/x3patch"),
     (str(REPO_ROOT / "tools" / "usb-patch" / "wifi40" / "wifi40.sh"), "tools/usb-patch/wifi40"),
+    (str(REPO_ROOT / "tools" / "usb-patch" / "reskin" / "reskin.sh"), "tools/usb-patch/reskin"),
     (str(REPO_ROOT / "tools" / "strings" / "tables_final.json"), "tools/strings"),
     (str(CTK_DIR), "customtkinter"),
 ]

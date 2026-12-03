@@ -1,0 +1,38 @@
+{
+ "name": "reskin-amber: amber accent for Settings and list highlights (first UI reskin stage)",
+ "docs": "docs/FINDINGS.md section 19, docs/discoveries/ui-resources.md",
+ "firmware": "X3_20250718",
+ "accent": "#ffa000 here; since patcher v1.10.0 any RRGGBB (or a preset name) via --accent / the patcher's Theme colour. Saturation of recoloured pixels scales with the accent's, brightness by 0.55 + 0.45 * saturation (both unchanged for amber); home icons fall back to indexed PNGs (same pixels) when the RGBA set does not fit libcomviews. The md5s below are amber's; other colours give other md5s, checked via the .md5 sidecar.",
+ "files": [
+  {
+   "lib": "libsetupviews.so.1 (stock /application/lib/libsetupviews.so.1.0.0)",
+   "stock_md5": "89aaa1ea3fb53adf6172592a89f29588",
+   "change": "39 of 97 embedded rcc PNGs recoloured in place (bright blue/cyan -> amber hue of #ffa000, dark/mid navy -> neutral graphite); key-light swatches 0x58b77 (blue), 0x68822 (cyan) and colour wheel 0x63d42 left alone. Only .rodata bytes change (file 0x5196f-0x7e6d9); size unchanged.",
+   "build": "python3 -I tools/reskin.py build <stock libsetupviews> - <outdir>  (or the USB patcher GUI)",
+   "patched_md5": "a8a4c10f6478307808ee1126e8cd1200",
+   "patched_md5_note": "pure-Python encoder (tools/patcher/core/reskin_engine.py) with zlib 1.2.12; another zlib build (e.g. zlib-ng in CPython for Windows) may give different PNG bytes, so the stick checks the per-build .md5 sidecar"
+  },
+  {
+   "lib": "libcomwidgets.so.1 (stock /application/lib/libcomwidgets.so.1.0.0)",
+   "stock_md5": "3672ff479db9e74d0a34172ec65268bd",
+   "change": "styleDelegate::paint list highlight #41d4eb -> #ffa000: file 0x1fd32/0x1fd34/0x1fd36 bytes 41/d4/eb -> ff/a0/00 (movs r1/r2/r3 immediates)",
+   "build": "python3 -I tools/reskin.py build - <stock libcomwidgets> <outdir>  (or the USB patcher GUI)",
+   "patched_md5": "82da33e0f9179d72b1cf6d638447c68b"
+  },
+  {
+   "lib": "libcomviews.so.1 (stock /application/lib/libcomviews.so.1.0.0); home icons",
+   "stock_md5": "7386051092f69dcdae9a59ac74ac56bb",
+   "source": "icons from lib/activity/default/libhomelauncher.so (md5 a29d979a7540d312bea3bf1d8f0c3891, read only)",
+   "change": "22 amber home icons (home_btn_{airplay,autolink,auxin,bt,btphone,camera,menu,radio,sd,setup,usb}_{n,d}.png, glyph tinted #ffa000 by alpha) added across the three rcc roots (springframe 15, dialogimages 5, tipswidget 2; tables file 0x330b8..0xa688f rebuilt in place); 65 plain PNGs re-encoded losslessly for room (APNG untouched); add immediates at 0x2e184/0x2e188/0x2e1a0/0x2e1a4, 0x2e1c8/0x2e1cc/0x2e1e4/0x2e1e8, 0x2e20c/0x2e210/0x2e228/0x2e22c repointed. Size unchanged.",
+   "build": "python3 -I tools/reskin.py build - - <outdir> --comviews <stock libcomviews> --homelauncher <stock libhomelauncher.so>  (or the USB patcher GUI)",
+   "patched_md5": "ce5f076813eefc66c3822cd6a1123513",
+   "patched_md5_note": "zlib 1.2.12; depends on the zlib build like libsetupviews",
+   "evidence": "parsed + assembly offline (FINDINGS 19.3); the Settings-tile test installed 2026-12-02 works (19.2); the all-tiles build is NOT run on the unit yet",
+   "previous_test_md5": "1d6fe68eb4832a2e0605db511106f7d1 (v1.3.0: Settings tile only, springframe root; installed 2026-12-02 and works)",
+   "clock_option": "optional: + 13 clock images (time/home_time_num_0..9, _colon, _am, _pm; white -> solid #ffa000, alpha kept, palette PNGs) in the tipswidget root; icons + clock md5 73de3727cfc390bbe5df3eef79092f96, clock only ac4f34cdf3c7df4fe78a99b65a156621 (FINDINGS 19.4); build with --clock"
+  }
+ ],
+ "delivery": "tools/usb-patch/reskin/reskin.sh (nvm override; installs the payload files present and removes our copies of the rest; uninstall removes all of them). Also offered by the USB patcher GUI (v1.2.0; home test card from v1.3.0, all home icons from v1.5.0, clock option from v1.6.0).",
+ "evidence": "parsed + assembly offline; installed on the unit 2026-12-02 (both files, patcher v1.2.0): after a cold boot Launcher maps both from /media/flash/nvm, owner reports the amber UI works (FINDINGS 19.1)",
+ "risk": "libcomwidgets is linked by Launcher; if the UI does not start, set mode=uninstall and plug in"
+}

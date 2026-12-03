@@ -31,3 +31,7 @@ tools/usb-patch/datefmt/log.txt
 tools/usb-patch/guideline/payload/
 tools/usb-patch/guideline/log.txt
 tools/usb-patch/guideline/stock/
+# reskin payload
+tools/usb-patch/reskin/payload/
+tools/usb-patch/reskin/log.txt
+tools/usb-patch/reskin/stock/

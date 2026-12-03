@@ -1,0 +1,28 @@
+{
+ "name": "filter-off-through: send a high/low-pass 'off' (fc 0) as type 0 through",
+ "docs": "docs/FINDINGS.md section 22.2, docs/discoveries/audio-fixes.md",
+ "firmware": "X3_20250718 only",
+ "file": "libapis.so.1.0.0 (stock 6f02e18a787acf3ce0e5afda3b7bfec5, prelinked 0x41d10000)",
+ "changes": [
+  {
+   "vaddr": "0x41d4591e",
+   "len": 4,
+   "old": "b5f90020 ldrsh.w r2,[r5] (in AudioControl::setFilter)",
+   "new": "bl 0x41dbbb44"
+  },
+  {
+   "vaddr": "0x41dbbb44",
+   "len": 12,
+   "old": "zero padding after the text segment (PT_LOAD[1] grows by 12)",
+   "new": "b5f90020 ldrsh.w r2,[r5]; 288a ldrh r0,[r5,#0x10]; 00b9 cbnz r0,1f; 0221 movs r1,#2; 7047 1: bx lr"
+  }
+ ],
+ "result_md5": {
+  "with shuffle + dps-off": "9f6fd3478870939003b21b2fe69cab5e",
+  "with dps-off only": "65e834055ea0920b53b7c29b50412467"
+ },
+ "build": "USB patcher card 'Audio Fixes' (v1.9.0); tools/reskin.py ... --apis <stock> --filter-off; engine tools/patcher/core/apis.py",
+ "delivery": "tools/usb-patch/reskin: payload/libapis.so.1 -> /media/flash/nvm/libapis.so.1",
+ "evidence": "assembly + runtime (8 'set eq failed' per boot are HPF/LPF fc 0; type 0 sends succeed) + host tests; NOT run on the unit",
+ "risk": "libapis is loaded by the Launcher. Conflicts with tools/usb-patch/guideline (same file)."
+}

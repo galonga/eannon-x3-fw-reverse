@@ -1,0 +1,29 @@
+{
+ "name": "wallpaper-charcoal: picker slots 3 and 4 load charcoal wallpapers from nvm",
+ "docs": "docs/FINDINGS.md section 19.5, docs/discoveries/ui-resources.md",
+ "firmware": "X3_20250718 only (FirmwareProfile.wallpaper_paths is None elsewhere)",
+ "file": "libinfomodule.so (stock f00b52a739bb333307ee9a841bd02369); independent of patch B, but shipped in the same build",
+ "changes": [
+  {
+   "file_offset": "0x4d256",
+   "len": 38,
+   "old": ":/wallpaper/wallpaper/wallpaper_3.jpg\\0",
+   "new": "/media/flash/nvm/wallpaper/wp3.png + 4 NUL"
+  },
+  {
+   "file_offset": "0x4d27c",
+   "len": 38,
+   "old": ":/wallpaper/wallpaper/wallpaper_4.jpg\\0",
+   "new": "/media/flash/nvm/wallpaper/wp4.png (or wp4.jpg for an own JPEG) + 4 NUL"
+  }
+ ],
+ "unchanged": "pointer table at file 0x8182c, getSystemWallpaperNums (5), slots 1, 2, 5",
+ "files": {
+  "wp3.png": "Charcoal: 1024x600 RGB PNG, #1e1e20 with a vignette, 4x4 ordered dither (tools/patcher/core/wallpaper.py design_charcoal)",
+  "wp4.png": "Amber horizon: as Charcoal plus a faint #ffa000 glow from the bottom edge (design_amber_horizon); or the owner's own 1024x600 JPEG/PNG as wp4.jpg/wp4.png"
+ },
+ "build": "USB patcher card 'Charcoal Wallpapers' (v1.7.0); engine tools/patcher/core/patch_engine.py _apply_wallpapers",
+ "delivery": "tools/usb-patch/x3patch: payload/wallpaper/* with .md5, installed to /media/flash/nvm/wallpaper before the library; uninstall removes the folder",
+ "evidence": "decompiler + parsed + host tests (tools/patcher/tests/test_wallpaper.py, incl. patch.sh on a fake root); NOT run on the unit",
+ "risk": "a missing file leaves that slot without a background (expected, not verified); slots revert to stock with the stock library"
+}

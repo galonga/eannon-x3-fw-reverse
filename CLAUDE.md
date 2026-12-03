@@ -46,9 +46,9 @@ in git (see `.gitignore`). They live in the local `fw/` dir, described in `AGENT
 
 ## Toolchain notes (macOS host)
 - Ghidra 12.2 headless: `/opt/homebrew/Cellar/ghidra/12.2/libexec/support/analyzeHeadless`;
-  needs `JAVA_HOME=/opt/homebrew/opt/openjdk@21`. Export script:
-  `~/.claude/skills/reverse-engineering/scripts/ghidra/DecompileExport.java`
-  (`-postScript DecompileExport.java <out.c> [name-filter] [max]`). Check the
+  needs Java 25+ (`application.java.min=25`): `JAVA_HOME=/opt/homebrew/opt/openjdk`. Export script:
+  `tools/ghidra/DecompileExport.java` (`-scriptPath tools/ghidra -postScript DecompileExport.java
+  <out.c|existing dir> [name-filter] [max]`). Check the
   output ends with `/* exported N functions */`; it exits 0 even on failure.
 - `brew install squashfs` gives `unsquashfs`/`mksquashfs`. Filesystems are SquashFS 4.0,
   **LZO**, 32 KiB blocks.

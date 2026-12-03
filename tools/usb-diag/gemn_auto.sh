@@ -24,6 +24,8 @@ USB=$(dirname "$0")
 [ -f "$USB/datefmt/datefmt.sh" ] && sh "$USB/datefmt/datefmt.sh"
 # reverse guide-line position test (tools/usb-patch/guideline), nvm libapis override
 [ -f "$USB/guideline/guideline.sh" ] && sh "$USB/guideline/guideline.sh"
+# amber UI reskin test (tools/usb-patch/reskin), nvm libsetupviews/libcomwidgets override
+[ -f "$USB/reskin/reskin.sh" ] && sh "$USB/reskin/reskin.sh"
 OUT=$USB/diag
 RAM=/tmp/x3diag
 NVM=/media/flash/nvm/Sunplus

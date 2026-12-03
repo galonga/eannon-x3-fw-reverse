@@ -48,7 +48,7 @@ Verified 2026-10-26: `soc/ISPBOOOT.BIN` and `mcu/mcu8368u.bin` unzip from the tw
 | `fw/parts/` | carved partitions (`rootfs.bin`, `spsdk.bin`, `spapp.bin`, `opt.bin`, `kernel.bin`, …) and the ISP scripts |
 | `fw/fs/` | `unsquashfs` output: `rootfs/`, `spsdk/`, `spapp/`, `opt/` (read only, never execute anything in it) |
 | `fw/decomp/` | Ghidra exports (`*.c`, `.ann.c` with strings annotated) and disassembly for `libinfomodule`, `libsetupmodule`, `libcomdspviews`, `libcomeqviews`, `libcomviews`, `libapis`, `libsysset`, `libmcusrv`, `mcusrv` |
-`fw/gh/` is the Ghidra project `x3` (the 9 libraries above, analysed, 70 MB); `fw/decomp/regen/` has fresh exports of them from 2026-10-26 (all ended with `exported N functions`). To add a binary: `analyzeHeadless fw/gh x3 -import <file> -scriptPath ~/.claude/skills/reverse-engineering/scripts/ghidra -postScript DecompileExport.java <out.c>`.
+`fw/gh/` is the Ghidra project `x3` (the 9 libraries above, analysed, 70 MB); `fw/decomp/regen/` has fresh exports of them from 2026-10-26 (all ended with `exported N functions`). To add a binary: `analyzeHeadless fw/gh x3 -import <file> -scriptPath tools/ghidra -postScript DecompileExport.java <out.c>`.
 If `fw/` is missing: unzip into `fw/soc` and `fw/mcu`, then carve and `unsquashfs` per FINDINGS section 4.
 
 ## Delegating under Orca (optional)
@@ -72,7 +72,7 @@ Machine-readable routing is in `agents/delegation.json`; summary:
 | `tools/jieli_decrypt.py` | decrypt the MCU image into `uboot.boot.dec`, `user.app.dec`, `sdram.app` etc. (read-only) |
 | `tools/gotres.py`, `tools/annotate_strings.py` | resolve GOT refs and PC-relative strings in Ghidra exports |
 
-Host (macOS): Ghidra 12.2 headless (`JAVA_HOME=/opt/homebrew/opt/openjdk@21`; check the export ends with
+Host (macOS): Ghidra 12.2 headless (`JAVA_HOME=/opt/homebrew/opt/openjdk`, Java 25+; check the export ends with
 `/* exported N functions */`, it exits 0 even on failure), `brew install squashfs`, LLVM `objdump
 --triple=thumbv7-linux-gnueabi` for Thumb-2 (the PLT is ARM; decode stubs by hand).
 

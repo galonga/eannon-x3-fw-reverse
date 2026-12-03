@@ -22,6 +22,35 @@
 > on the car. The user's Aug 12 2025 `libinfomodule` matches X3_20250718 apart from a +8 shift and one `powerOn()` store. B/C/strings port
 > coordinates are verified and added to the per-firmware registry (`patcher v1.1.0`, `build_payload.py`, `strtab.py`, `apply_daynight.py`, `patch.sh` with `stock_md5` binding); untested on hardware yet.
 
+> **Update (2026-12-02, UI redesign is now the owner's priority, FINDINGS 19):** UI images are uncompressed rcc entries inside the
+> libraries. Shared view libs (Settings, DSP, EQ, dialogs) are soname-loaded, so they can take the nvm override; home/radio/phone
+> plugins cannot, but their images may be shadowed through an nvm `libcomviews` resource tree (Qt takes the first registration).
+> Step (1) done (FINDINGS 19: home layout is code constants; code accents are `#41d4eb` in libcomwidgets plus two in libcomviews,
+> the rest is images). Step (2) built: `patches/reskin-amber.json`, `tools/usb-patch/reskin`
+> (installed 2026-12-02, works; FINDINGS 19.1). (3) The `libcomviews` shadow test for one home icon is built
+> (FINDINGS 19.2; patcher card) and **works on the unit** (2026-12-02). All white home tiles (19.3) and the clock digits (19.4, patcher v1.6.0) are built, and charcoal wallpapers for picker slots 3/4 (19.5, v1.7.0); next: test all three on the unit, then the radio/phone screens. Layout changes wait for `repack.py`, unless a diagnostic shows the USB hook
+> runs before Launcher opens `libhomelauncher` (then a bind mount could deliver them).
+
+> **Update (2026-12-02, FINDINGS 20):** day/night by sunrise & sunset is built (patcher card, `tools/sun_daynight.py`) and installed (Berlin, no patch C), loaded from nvm.
+> The unit has no location source, so the place is picked in the patcher. Next: a snapshot shortly before and after a sunset or sunrise (see `day-night-sun.md`).
+> If nothing switches, the stock `KeyTimer` owns the timer and the hook needs another anchor. Port to X3_20250812 only on request.
+
+> **Update (2026-12-02, FINDINGS 21):** shuffle play is unseeded and only shuffles blocks of 80 songs. Fix built (`libapis`
+> nvm override through `reskin.sh`, patcher v1.8.0 card "Random Shuffle Play"), host-tested, **not on the unit**. Next: install
+> with an uninstall stick ready, then listen; plug the stick in again to confirm Launcher maps `nvm/libapis.so.1`.
+> Cover art / tags for the audio player: not a bug (owner, 2026-12-03: the MP3 player shows cover art and tags).
+
+> **Update (2026-12-03, FINDINGS 22):** audio fixes built (patcher v1.9.0, card "Audio Fixes"), host-tested, **not on the unit**:
+> EQ User curve kept when a preset is chosen (Bug 3; `libcomeqviews` + `libcomdspviews`, new key `audio.EQ.user`), HPF/LPF "off"
+> sent as through (Bug 4 turned out to be this; `libapis`), dead DPS calls skipped (Bug 5; `libapis`). Next: install with an uninstall
+> stick; check logcat has no `set eq failed` at boot, and that User survives a restart with a preset selected.
+> **Update (2026-12-03, FINDINGS 25):** the full set is on the unit and loaded from nvm: home icons + clock (`73de3727`), wallpapers
+> (`de39b05d`, no patch C), `libapis` (shuffle + filter + DPS) and the EQ pair. Owner: wallpaper and icons work. `set eq failed` at boot
+> went from 8 to 0 (filter fix works). Still to check: shuffle (listen), EQ User curve (edit User, pick a preset, restart), sun switch.
+> **Update (2026-12-03, patcher v1.10.0):** the theme colour is chosen when the stick is made (presets or any `rrggbb`;
+> amber stays the default and builds byte-identical). Other colours are host-tested only (`ui-resources.md`, "Theme colour").
+> HT40 for the Wi-Fi AP has been installed and working since 2026-10-25 (FINDINGS 12); the section below is kept for reference.
+
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.
 
 ## Bug 1: Emperor / DSP settings not remembered (top priority)
@@ -74,23 +103,27 @@ Next: (1) add the read-only diagnostic from FINDINGS 15.6 and capture a lights-o
   option A above (copy patched `libsetupmodule.so` to its normal path? No, it's a
   plugin loaded by path; check how `directstage` modules are loaded first).
 
-## Bug 3: classic EQ preset cycling overwrites the custom curve (low)
-- `ComEqView::btnEqRelseaseSlot` 0x1acb6 (5.4). Fix: only `saveEqSetting` when
-  mode == 7.
+## Bug 3: classic EQ preset cycling overwrites the custom curve (fix built, FINDINGS 22.1)
+- `ComEqView::btnEqRelseaseSlot` 0x1acb6 (5.4); same in `DspEQView`. "Only save in mode 7" would break presets after a
+  restart (boot applies `audio.EQ.custom` whatever the mode, the DSP EQ page is built lazily). Built instead: User saved
+  separately as `audio.EQ.user` (`patches/eq-user-curve.json`). Next: test on the unit.
 
-## Bug 4: garbage 20-band EQ sent to the DSP (medium, may affect sound)
-- Every DSP change and boot sends `APP_CMD_SET_EQ_ext 20band` with uninitialised-looking
-  params (`fc:6`, `q:-1.79e36`, `-nan`), some ending in `set eq failed` (FINDINGS 5.9).
-- Next: find the caller of `AudioControlPrivate::setEqValue16` /
-  `audio_ext_eq_parameter_t` in `libapis` (decompile already in scratch) and check the
-  struct init. Likely a one-spot fix (memset / fill).
+## Bug 4: `set eq failed` at every boot (fix built, FINDINGS 22.2)
+- The garbage params are unused type-6 bands and harmless. The failures are HPF/LPF "off" sent as a 0 Hz filter, which
+  the DSP refuses. Built: `setFilter` sends those as type 0 through (`patches/filter-off-through.json`). Next: test on the
+  unit (no `set eq failed` at boot; switching a filter off on the DSP page takes effect).
 
-## Bug 5: DPS (Bongiovi) toggle does nothing (likely not fixable in app)
-- The DSP rejects it: `AUDIF_DpsCmd: plz check dps is enabled in DSP` (5.9). Probably
-  missing from the DSP firmware/config. Options: hide the toggle, or look for a DSP
-  config flag (`runtime_cfg` / `pq` partitions, untested).
+## Bug 5: DPS (Bongiovi) errors (not fixable; cosmetic fix built, FINDINGS 22.3)
+- There is no DPS control in the UI, and DPS is compiled out of `libadriver` (`AUDIF_DpsCmd` always fails), so no
+  config can enable it. Built: the two `AudioControl` DPS setters return at once (`patches/dps-off.json`).
 
-## Wireless Android Auto link quality (optional, user interest)
+## Bug 6: screen brightness "not saved" (analysed, FINDINGS 23; no fix built)
+- Saving and restoring work; the saved level is rescaled (/2 night, x2 capped 32 day) and re-saved at each day/night switch.
+- Candidate fix (libinfomodule, nvm copy with B + sun): keep the user's day level in `panel.DimmerLevel` and derive night
+  as level/2 without saving it in `exec_dimmer_state`/`change_dimmer_state`. Needs the owner's choice first.
+- First check on the unit: set a level, wait 10 s, power cycle, read `panel.DimmerLevel`/`DimmerState` from a snapshot.
+
+## Wireless Android Auto link quality (HT40 done, FINDINGS 12)
 Evidence: FINDINGS 8.5. The AP runs 5 GHz ch149 at **HT20** (802.11n, 72 Mbps PHY).
 802.11ac isn't available: the shipped hostapd lacks `CONFIG_IEEE80211AC`, and putting
 `ieee80211ac`/`vht_*` keys in the config would stop the AP from starting.

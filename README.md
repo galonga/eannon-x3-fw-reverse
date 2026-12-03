@@ -70,6 +70,13 @@ the owner's go-ahead.**
 | **Language strings** (all 20 languages with tables, plus English fixes) | same library | in the same build |
 | **C: day/night follows live ILL at boot** (31 bytes in `libinfomodule.so`: call site `0x41ef2024`, cave `0x41ef1d2c`; needs B) | same library | on the unit (installed 2026-10-26), owner reports it works; `DimmerState` flips `true`/`false` with `DimmerLevel` 16/32 in the snapshots (FINDINGS 15.9) |
 | **wifi40** (adds `ht_capab=[HT40+][SHORT-GI-20][SHORT-GI-40]` to `softap.conf`) | `/media/flash/nvm/softap.conf` | applied, verified after cold boots (`secondary_channel=1`) |
+| **reskin-amber** (Settings images recoloured to amber/graphite in `libsetupviews`; list highlight `#41d4eb`→`#ffa000` in `libcomwidgets`, 3 bytes) | nvm library override (`tools/usb-patch/reskin`, or the patcher GUI) | installed 2026-12-02; Launcher maps both from nvm, owner reports it works |
+| **reskin-amber home icons** (22 white home tiles in amber: icons added to `libcomviews`' three resource trees, which shadow the home plugin's copies) | nvm library override (same script / patcher card) | Settings tile installed 2026-12-02 and works (FINDINGS 19.2); all tiles built (`ce5f0768…`, 19.3), **not installed** |
+| **reskin-amber home clock** (clock digits, colon, AM/PM tinted amber, same `libcomviews` shadow; optional) | same | built (icons + clock `73de3727…`, 19.4), **not installed** |
+| **Day/night by sun** (sunrise/sunset table for a chosen place; 50 ms `KeyTimer` hook + cave after patch C; headlights ignored; needs B) | nvm library override (patcher card or `tools/sun_daynight.py` + `x3patch`) | installed 2026-12-02 (Berlin, without patch C), loaded from nvm; a sunrise/sunset switch not yet observed (FINDINGS 20) |
+| **Charcoal wallpapers** (picker slots 3/4 point at `/media/flash/nvm/wallpaper/wp3.png`, `wp4`; Charcoal + Amber horizon, or own 1024x600 picture) | `libinfomodule` build + files via `x3patch` (patcher card) | built and tested on the host (FINDINGS 19.5), **not installed** |
+| **Random shuffle** (whole list instead of blocks of 80, Fisher-Yates seeded from the clock; 157 bytes in `libapis`) | nvm library override (`tools/usb-patch/reskin`, patcher card) | built and tested on the host (`0db20b42…`, FINDINGS 21), **not installed** |
+| **Audio fixes**: EQ User curve kept when a preset is chosen (`libcomeqviews`, `libcomdspviews`); high/low-pass "off" sent as through instead of a refused 0 Hz filter, dead DPS calls skipped (`libapis`) | nvm library overrides (`tools/usb-patch/reskin`, patcher card) | built and tested on the host (FINDINGS 22), **not installed** |
 | **A: EQ restore gate** (`libsetupmodule.so` `0xaa1e`, `90 b1`→`12 e0`) | not delivered | only if EQ resets with a good `audio.EQ.custom` |
 
 Each patch is described in `patches/*.json` (offsets, bytes, md5s). Built binaries are not committed.
@@ -83,7 +90,9 @@ The USB hook runs from mdev, independent of the UI, so this works even if the La
 | `tools/patcher/` | **User-friendly GUI** (Windows `.exe` via GitHub Actions; cross-platform Python source) — pick a USB drive + firmware zip (or read safely from the car first), toggle patches, get step-by-step car instructions, inspect logs, export privacy-redacted diagnostics, or create an undo stick. See [`tools/patcher/README.md`](tools/patcher/README.md) |
 | `tools/usb-diag/gemn_auto.sh` | Read-only diagnostic snapshot per plug-in: settings diff, audio log window, Wi-Fi/AA state, redacted logs. `extras.flag` on the stick adds a hardware inventory and a 30 s input/UART capture. It also calls the patch scripts first |
 | `tools/usb-patch/x3patch/patch.sh` | Installs or removes the `libinfomodule.so` override. Checks the stock md5 and that the payload md5 is known. Keeps a copy of the replaced file |
+| `tools/reskin.py` | Builds the amber reskin payloads (pure Python; same engine as the patcher GUI): recolours embedded UI images in place and patches `movs` colour constants. `tools/rcc_extract.py` lists/dumps the images, `tools/rcc_tree.py` dumps the resource path trees |
 | `tools/usb-patch/wifi40/wifi40.sh` | HT40 patch with a health check and automatic undo if hostapd doesn't come up |
+| `tools/sun_daynight.py` | Day/night by sunrise & sunset: list places, print a table, or build the `x3patch` payload (B + strings + C + sun) |
 | `tools/apply_daynight.py` | Applies patch C to an installed patch-B payload (keeps its strings), writes `libinfomodule.so` + `.md5` |
 | `tools/build_payload.py` | Builds the payload: stock library + patch B + string tables → `libinfomodule.so`, `.md5`, `BUILD.txt` |
 | `tools/strings/strtab.py` | Extracts and rebuilds the string tables (`extract` / `build` / `check`) |

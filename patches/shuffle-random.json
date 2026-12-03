@@ -1,0 +1,19 @@
+{
+ "name": "shuffle-random: shuffle the whole list, seeded from the clock",
+ "docs": "docs/FINDINGS.md section 21, docs/discoveries/shuffle.md",
+ "firmware": "X3_20250718 only",
+ "file": "libapis.so.1.0.0 (stock 6f02e18a787acf3ce0e5afda3b7bfec5, prelinked at 0x41d10000, file offset = vaddr - 0x41d10000)",
+ "changes": [
+  {"vaddr": ["0x41d4cdb8", "0x41d4d18e", "0x41d4d93a", "0x41d4db4e", "0x41d4db62"], "len": 4,
+   "old": "blx MediaPlaylistProvider::getCountPerPage (PLT 0x41d35a24)", "new": "blx MediaPlaylistProvider::mediaCount (PLT 0x41d372bc)"},
+  {"vaddr": "0x41d4d96a", "len": 2, "old": "2846 (mov r0, r5)", "new": "3046 (mov r0, r6)"},
+  {"vaddr": "0x41d4d97a", "len": 140, "old": "updateShuffle draw loop (qrand % size, remove, append), md5 f291e8a0f05347ad5e0aa7744cd1c8e7",
+   "new": "mov r0,r6; bl shuffle; b.w 0x41d4da06; shuffle (Fisher-Yates, xorshift32 seeded from QTime::currentTime PLT 0x41d34fc0 ^ list address); nop padding (tools/patcher/asm/shuffle_cave.S)"},
+  {"vaddr": "0x41d4da5a", "len": 2, "old": "0123 (movs r3, #1: start of the qDebug of the list)", "new": "57e0 (b 0x41d4db0c)"}
+ ],
+ "result_md5": "0db20b428ce8d1dbf27a9d994b0d5679",
+ "build": "USB patcher card 'Random Shuffle Play' (v1.8.0), tools/reskin.py build ... --apis <stock libapis.so.1.0.0>; engine tools/patcher/core/shuffle.py",
+ "delivery": "tools/usb-patch/reskin: payload/libapis.so.1 (+ .md5) -> /media/flash/nvm/libapis.so.1; uninstall removes it",
+ "evidence": "assembly + host tests (tools/patcher/tests/test_shuffle.py: byte sites, call targets, machine code run in a Thumb-2 interpreter against the model, uniformity); NOT run on the unit",
+ "risk": "libapis is loaded by the Launcher; a bad copy can stop the UI. Undo with a reskin uninstall stick (the USB hook runs without the UI). Conflicts with tools/usb-patch/guideline (same file)."
+}

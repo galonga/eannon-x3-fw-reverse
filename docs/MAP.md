@@ -143,7 +143,34 @@ delay).
 | MCU 0x37 detect handler | `mcusrv` `FUN_000139fc` (file 0x139fc) |
 | ILL/brake edge detector, shadow 0x41dc680c | `libapis` `MCUControlPrivate::updateSystemDetectState` 0x41d5f5a8; `DetectIll` 0x41d5f294 |
 | ILL consumer (dimmer state, AA/CP night sigs) | `libinfomodule` `McuCallback::updateSystemILLActivation` 0x41ef35d0 |
-| Dimmer state set / persist | `SetupExec::exec_dimmer_state` 0x41eee2e0, `exec_dimmer_state_only` 0x41eea68c, `systemDimmerState` 0x41eea5d0 |
+| Dimmer state set / persist | `SetupExec::exec_dimmer_state` 0x41eee2e0, `exec_dimmer` 0x41eedcc4 (level + save), `exec_system_dimmer` 0x41eeddf8 (no save), `change_dimmer_state` 0x41eee538, `exec_dimmer_state_only` 0x41eea68c, `systemDimmerState` 0x41eea5d0 |
 | Boot restore + night-only tail | `SetupExec::loadSystemSettings` 0x41ef1cd0 |
 | Keys | `setupDimmerState`, `setupDimmerLevel`, `setupIllCtrl` (INI `.DimmerState`, `.DimmerLevel`, `.IllCtrl`) |
+| 50 ms heartbeat (sun hook) | `KeyTimer::handleTimeout` 0x41ef83b4, epilogue 0x41ef8436 (FINDINGS 20) |
+| Sun cave / ILL filter hook | cave 0x41ef1d44..0x41ef1f24 (needs B); `updateSystemILLActivation` entry 0x41ef35d0 |
+| QDateTime PLT (X3_20250718) | `currentDateTime` 0x41ee4344, `toTime_t` 0x41ee5ad8, `~QDateTime` 0x41ee4048; `mcuCallback` GOT 0x41f39554 |
+| Sun state + table | appended to the RW segment (e.g. 0x41f6bc40 in the Berlin build); layout in `tools/patcher/core/patch_engine.py` `sun_state_blob` |
 
+## UI resources (FINDINGS 19)
+| What | Where |
+| --- | --- |
+| Home tiles, clock digits, wallpapers | `spapp/lib/activity/default/libhomelauncher.so` rcc `image`; wallpapers at file 0x36fe6, 0x43882, 0x44708, 0x57a0f, 0x59d5c |
+| Settings images | `libsetupviews.so.1.0.0` rcc `setupres` |
+| DSP page / EQ images | `libcomdspviews.so.1.0.0` `dspimages`; `libcomeqviews.so.1.0.0` `images` |
+| Dialogs, top-bar tips | `libcomviews.so.1.0.0` `dialogimages`, `tipswidget`, `springframe` (registered from `.init_array` 0x41e08574…) |
+| Wallpaper paths / index | `libinfomodule` strings `:/wallpaper/wallpaper/wallpaper_N.jpg` (file 0x4d20a, 38-byte stride), pointer table file 0x8182c; `SetupExec::getWallpaperResource`, key `setupWallpaperIndex` |
+| Wallpaper count / setter | `getSystemWallpaperNums` 0x41ee6688 (returns 5), `setSystemWallpaper` 0x41eeaf4c, `getSystemWallpaper` 0x41ee6c9c (FINDINGS 19.5) |
+| Shuffle order | `libapis` `MediaPlaylistNavigatorPrivate::updateShuffle` 0x41d4d8f8 (list `this+0x18`, mode `this+0x10` == 3), `nextItemPos` 0x41d4cb8c, `previousItemPos` 0x41d4cfba, `updatePlayingInfo` 0x41d4dc84; page size `LoadPlaylist::getCountPerPage` 0x41d4e41a (80) |
+| Shuffle fix (patch) | `/media/flash/nvm/libapis.so.1`, sites in `patches/shuffle-random.json`, installed by `reskin/reskin.sh` |
+| EQ save / read (views) | `ComEqView::saveEqSetting` 0x8f4c / `readEqSetting` 0xa490 / mode `+0x30` (`libcomeqviews`); `DspEQView::saveEqSetting` 0x1122c / `readEqSetting` 0x11318 / mode `+0x48` (`libcomdspviews`); boot apply `SetupModule::exeSetupEq` 0xa9d4 (`libsetupmodule`) (FINDINGS 22.1) |
+| HPF/LPF send | `SpeakerExec::onOffFilterSetting` 0x41efa604 -> `AUDIF_Set_Filter` 0x41efa59c -> `AUDIF_AppCmd` 0x41efa38c (`libinfomodule`) -> `AudioControl::setFilter` 0x41d4589c (`libapis`); 20-band print in `libadriver` `SpAudSysController::control` (FINDINGS 22.2) |
+| DPS | `AudioControl::setDpsEnable` 0x41d454c0 / `setDpsUserGain` 0x41d45760 (`libapis`); `AUDIF_DpsCmd` 0x1dcd0 (`libadriver`, always fails) (FINDINGS 22.3) |
+| Audio fixes (patch) | nvm `libcomeqviews.so.1`, `libcomdspviews.so.1` (key `audio.EQ.user`), `libapis.so.1`; `patches/eq-user-curve.json`, `filter-off-through.json`, `dps-off.json`; installed by `reskin/reskin.sh` |
+| Charcoal wallpaper files (patch) | `/media/flash/nvm/wallpaper/wp3.png`, `wp4.png|jpg`, installed by `x3patch/patch.sh` |
+| Extract tool | `tools/rcc_extract.py` (dump or `--list`); `tools/rcc_tree.py` dumps the path trees |
+| libcomviews springframe rcc root | tree file 0x56d46, names +0x292, data +0xf12, end 0xa688f; `addw` at 0x2e20c/0x2e210 (init), 0x2e228/0x2e22c (cleanup) |
+| libhomelauncher rcc `image` root | tree 0x184ca, names 0x187a2, data 0x1900a (file) |
+| Home layout (all geometry) | `libhomelauncher` `Ui_HomeViewForm::setupUi` Ghidra 0x246a4 (file 0x146a4) |
+| Home tile lists / id names | `.data` file 0x68ea4, 0x68ec8; `HomeWidgetBase::_app_name` file 0x129e8 |
+| List highlight colour `#41d4eb` | `libcomwidgets.so.1.0.0` `styleDelegate::paint`, `movs` at file 0x1fd32 |
+| Other code accents | `libcomviews` `Ui_ComTipsWidget::setupUi` 0x41e17964 / `Ui_ComDeviceSelectForm` 0x41e131e0 (`#40a1bf`); `Ui_ComLoadingForm` 0x41e11e44 / `Ui_ComPowerOnForm` 0x41e13b5c (`#81eefc`) |

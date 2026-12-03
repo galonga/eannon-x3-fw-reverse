@@ -1,0 +1,64 @@
+{
+ "name": "eq-user-curve: keep the EQ User curve when a preset is chosen",
+ "docs": "docs/FINDINGS.md sections 5.4 and 22.1, docs/discoveries/audio-fixes.md",
+ "firmware": "X3_20250718 only",
+ "files": {
+  "libcomeqviews.so.1.0.0": {
+   "stock_md5": "8e716bc40c99b5516faf4532d9758668",
+   "result_md5": "785465922b4f8f09a923ca53893ae00d",
+   "saveEqSetting": "0x8f4c",
+   "readEqSetting": "0xa490",
+   "mode": "this+0x30",
+   "cave": "0x23848"
+  },
+  "libcomdspviews.so.1.0.0": {
+   "stock_md5": "12a364db02859b1e72df7e68b617fea6",
+   "result_md5": "acd5c007b1ec6c3203a3b0520e2bd673",
+   "saveEqSetting": "0x1122c",
+   "readEqSetting": "0x11318",
+   "mode": "this+0x48",
+   "cave": "0x6fd2c"
+  }
+ },
+ "changes (offsets from saveEqSetting S / readEqSetting R, same in both)": [
+  {
+   "at": "S+0x00",
+   "old": "2de9f047 push.w {r4-r10,lr}",
+   "new": "b.w save_hook"
+  },
+  {
+   "at": "S+0x8c",
+   "old": "164bf858 ldr r3,[pc,#0x58]; ldr r0,[r7,r3] (key setupAEQCustom)",
+   "new": "0c9800bf ldr r0,[sp,#0x30]; nop"
+  },
+  {
+   "at": "S+0xa8",
+   "old": "bde8f087 pop.w {r4-r10,pc}",
+   "new": "bde8fc87 pop.w {r2,r3,r4-r10,pc}"
+  },
+  {
+   "at": "R key load (0xa4c8 / 0x11352)",
+   "old": "ldr r2,[pc,#..]; ldr r1,[r3,r2]",
+   "new": "00bf00bf nop; nop"
+  },
+  {
+   "at": "initData 0xa94c / initEQData 0x1169c",
+   "old": "blx readEqSetting@plt",
+   "new": "bl read_user"
+  },
+  {
+   "at": "resetEqDataDefault 0xac8e / 0x11b0a",
+   "old": "blx readEqSetting@plt",
+   "new": "bl read_reset"
+  },
+  {
+   "at": "cave (text-segment zero padding; PT_LOAD[0] filesz/memsz grow by 212)",
+   "new": "tools/patcher/asm/eq_user_cave.S"
+  }
+ ],
+ "behaviour": "audio.EQ.custom unchanged (boot applies it); User also saved as audio.EQ.user in mode 7 and on Reset; User read from audio.EQ.user, else audio.EQ.custom",
+ "build": "USB patcher card 'Audio Fixes' (v1.9.0); tools/reskin.py build - - <out> --comeqviews <stock> --comdspviews <stock>; engine tools/patcher/core/eq_user.py",
+ "delivery": "tools/usb-patch/reskin: payload/<soname> (+ .md5) -> /media/flash/nvm/<soname>; uninstall removes them",
+ "evidence": "assembly + host tests (tools/patcher/tests/test_audio_fixes.py: byte sites, call/branch targets, GOT literals, static QString); NOT run on the unit",
+ "risk": "loaded with the Settings/DSP views; a bad copy can break them or the UI. Undo with a reskin uninstall stick."
+}

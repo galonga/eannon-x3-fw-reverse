@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from .firmware import lookup_firmware, supported_firmware_summary
+from .reskin_engine import ALL_STOCK_PATHS, SPAPP_PATHS, STOCK_MD5 as RESKIN_STOCK_MD5
 from .squashfs import STOCK_LIBINFOMODULE_MD5
 
 # Extra host-side redaction rules (defense in depth on top of gemn_auto.sh's sed pass)
@@ -73,13 +74,22 @@ class StickStatus:
     wifi40_aborts: list[str] = field(default_factory=list)
     wifi40_log_tail: str = ""
 
+    reskin_mode: str = ""
+    reskin_last_run: str = ""
+    reskin_nvm: dict[str, str] = field(default_factory=dict)          # soname -> md5 or "none"
+    reskin_loaded_from_nvm: dict[str, bool] = field(default_factory=dict)  # soname -> mapped from nvm
+    reskin_aborts: list[str] = field(default_factory=list)
+    reskin_log_tail: str = ""
+    reskin_stock_paths: dict[str, str] = field(default_factory=dict)  # soname -> verified stock copy on stick
+    reskin_home_plugin: str = ""   # where Launcher had libhomelauncher.so mapped when the hook ran
+
     diag_snapshot_count: int = 0
     diag_boot_ids: list[str] = field(default_factory=list)
     diag_runs_tail: str = ""
 
     @property
     def has_any_logs(self) -> bool:
-        return bool(self.x3patch_log_tail or self.wifi40_log_tail or self.diag_snapshot_count > 0)
+        return bool(self.x3patch_log_tail or self.wifi40_log_tail or self.reskin_log_tail or self.diag_snapshot_count > 0)
 
     def human_summary(self) -> list[str]:
         lines: list[str] = []
@@ -122,6 +132,33 @@ class StickStatus:
                 lines.append(f"Wi-Fi 40 MHz: {self.wifi40_last_result}")
         else:
             lines.append("Wi-Fi 40 MHz: no car log yet.")
+
+        if self.reskin_log_tail:
+            if self.reskin_aborts:
+                lines.append(f"Colour theme (reskin): ABORTED — {self.reskin_aborts[-1]}")
+            else:
+                parts = []
+                for name, md5 in sorted(self.reskin_nvm.items()):
+                    short = name.split(".so")[0]
+                    if self.reskin_loaded_from_nvm.get(name):
+                        parts.append(f"{short} ACTIVE from nvm")
+                    elif md5 and md5 != "none":
+                        parts.append(f"{short} installed, waiting for a cold reboot")
+                    else:
+                        parts.append(f"{short} stock")
+                lines.append("Colour theme (reskin): " + ("; ".join(parts) if parts else "no status yet") + ".")
+        else:
+            lines.append("Colour theme (reskin): no car log yet.")
+        if self.reskin_stock_paths:
+            lines.append(
+                f"Stock UI libraries for the colour theme on stick: {len(self.reskin_stock_paths)} of "
+                f"{len(ALL_STOCK_PATHS)} verified."
+            )
+        if self.reskin_home_plugin:
+            loaded = "not mapped" not in self.reskin_home_plugin
+            lines.append(
+                "Home screen plugin when the stick ran: " + ("already loaded" if loaded else "not loaded yet") + "."
+            )
 
         if self.diag_snapshot_count:
             boots = len(self.diag_boot_ids)
@@ -204,7 +241,36 @@ def inspect_usb_stick(usb_root: str | os.PathLike[str]) -> StickStatus:
             elif any(k in line for k in ("apply: OK", "apply: pending", "undo:", "auto-undo:", "check: AP is up")):
                 st.wifi40_last_result = line.strip()
 
-    # 4. Parse diag/
+    # 4. Parse reskin/ (colour theme): stock dumps, mode, log
+    for name, rel in ALL_STOCK_PATHS.items():
+        p = root / "reskin" / "stock" / Path(rel).name
+        if p.is_file() and hashlib.md5(p.read_bytes()).hexdigest() == RESKIN_STOCK_MD5[name]:
+            st.reskin_stock_paths[name] = str(p)
+    st.reskin_mode = _read_small_text(root / "reskin" / "mode")
+    rlog_path = root / "reskin" / "log.txt"
+    if rlog_path.is_file():
+        rlog = rlog_path.read_text(encoding="utf-8", errors="replace")
+        st.reskin_log_tail = _tail_lines(rlog, 25)
+        blocks = re.split(r"(?m)^.*---- run:", rlog)
+        latest = ("---- run:" + blocks[-1]) if len(blocks) > 1 else rlog
+        for line in latest.splitlines():
+            if "---- run:" in line:
+                st.reskin_last_run = line.strip()
+                continue
+            if "has libhomelauncher.so from:" in line:
+                st.reskin_home_plugin = line.split("from:", 1)[1].strip()
+            for name in SPAPP_PATHS:
+                base = name.split(".so")[0]
+                if f"has {base} from:" in line:
+                    st.reskin_loaded_from_nvm[name] = f"/media/flash/nvm/{name}" in line.split("from:", 1)[1]
+                elif f"status: {name} stock md5" in line and "nvm copy:" in line:
+                    st.reskin_nvm[name] = line.split("nvm copy:", 1)[1].strip()
+            # Only real failures ("ABORT <soname>: why"); the closing line says "check for ABORT lines above".
+            m = re.search(r"\bABORT (\S+: .*)", line)
+            if m:
+                st.reskin_aborts.append(m.group(1).strip())
+
+    # 5. Parse diag/
     diag_dir = root / "diag"
     if diag_dir.is_dir():
         snaps = [d for d in sorted(diag_dir.iterdir()) if d.is_dir() and d.name != "last"]
@@ -260,6 +326,10 @@ def export_safe_diagnostics_zip(
             "wifi40/log.txt",
             "wifi40/mode",
             "wifi40/auto_undone",
+            "reskin/log.txt",
+            "reskin/mode",
+            "reskin/payload/BUILD.txt",
+            *(f"reskin/payload/{name}.md5" for name in SPAPP_PATHS),  # every library reskin.sh installs
             "diag/runs.txt",
         ]
         for rel in top_files:

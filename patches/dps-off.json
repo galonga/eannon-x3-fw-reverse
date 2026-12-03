@@ -1,0 +1,24 @@
+{
+ "name": "dps-off: AudioControl::setDpsEnable / setDpsUserGain return at once",
+ "docs": "docs/FINDINGS.md section 22.3, docs/discoveries/audio-fixes.md",
+ "firmware": "X3_20250718 only",
+ "file": "libapis.so.1.0.0 (stock 6f02e18a787acf3ce0e5afda3b7bfec5, prelinked 0x41d10000)",
+ "changes": [
+  {
+   "vaddr": "0x41d454c0",
+   "len": 4,
+   "old": "836870b5 (setDpsEnable: ldr r3,[r0,#8]; push {r4-r6,lr})",
+   "new": "704700bf (bx lr; nop)"
+  },
+  {
+   "vaddr": "0x41d45760",
+   "len": 4,
+   "old": "836830b5 (setDpsUserGain: ldr r3,[r0,#8]; push {r4,r5,lr})",
+   "new": "704700bf (bx lr; nop)"
+  }
+ ],
+ "why": "DPS is not built into libadriver (AUDIF_DpsCmd 0x1dcd0 always fails); callers (libsetupmodule exeBongiovi, libcomdspviews exeDpsSetting) ignore the result; no DPS control in the UI",
+ "build": "USB patcher card 'Audio Fixes' (v1.9.0); tools/reskin.py ... --apis <stock> --dps-off; engine tools/patcher/core/apis.py",
+ "evidence": "assembly + host tests; NOT run on the unit",
+ "risk": "cosmetic fix (log lines, IPC); same file as the shuffle fix and tools/usb-patch/guideline."
+}
