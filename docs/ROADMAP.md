@@ -38,12 +38,15 @@
 > **Update (2026-12-02, FINDINGS 21):** shuffle play is unseeded and only shuffles blocks of 80 songs. Fix built (`libapis`
 > nvm override through `reskin.sh`, patcher v1.8.0 card "Random Shuffle Play"), host-tested, **not on the unit**. Next: install
 > with an uninstall stick ready, then listen; plug the stick in again to confirm Launcher maps `nvm/libapis.so.1`.
-> Cover art / tags for the audio player: parked (owner unsure it is missing; tags come from the media processor via `sp_ipc`, MP3 only).
+> Cover art / tags for the audio player: not a bug (owner, 2026-12-03: the MP3 player shows cover art and tags).
 
 > **Update (2026-12-03, FINDINGS 22):** audio fixes built (patcher v1.9.0, card "Audio Fixes"), host-tested, **not on the unit**:
 > EQ User curve kept when a preset is chosen (Bug 3; `libcomeqviews` + `libcomdspviews`, new key `audio.EQ.user`), HPF/LPF "off"
 > sent as through (Bug 4 turned out to be this; `libapis`), dead DPS calls skipped (Bug 5; `libapis`). Next: install with an uninstall
 > stick; check logcat has no `set eq failed` at boot, and that User survives a restart with a preset selected.
+> **Update (2026-12-03, FINDINGS 25):** the full set is on the unit and loaded from nvm: home icons + clock (`73de3727`), wallpapers
+> (`de39b05d`, no patch C), `libapis` (shuffle + filter + DPS) and the EQ pair. Owner: wallpaper and icons work. `set eq failed` at boot
+> went from 8 to 0 (filter fix works). Still to check: shuffle (listen), EQ User curve (edit User, pick a preset, restart), sun switch.
 > HT40 for the Wi-Fi AP has been installed and working since 2026-10-25 (FINDINGS 12); the section below is kept for reference.
 
 Ordered by value and risk. Each item points to its evidence in `FINDINGS.md`.

@@ -1186,3 +1186,23 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   shared `from_sun` byte (race with an MCU event on another thread). Cave 244 -> 228 bytes; Berlin B+C+strings+sun
   `c830ac838bdd59641db9b35d0eb3da86`. *assembly + tests*
 - Diagnostics export includes the md5 sidecars of all six reskin libraries.
+
+## 25. Full patch set on the unit (2026-12-03, stick export `eanon-x3-diagnostics_last_patch.zip`)
+Two boots: `6b24ee18` (install run at 14:31 by the unit's clock, which reads 2025) and `48e08100` (14:34, after car off/on). *runtime + owner observation*
+- **Installed and mapped:** `x3patch` replaced the sun build `f1cc408d…` with `de39b05de3f607aa95983d40f8f490a9` (BUILD.txt: emperor-restore +
+  daynight-sun Berlin + wallpapers + `tables_final.json`, no patch C, 743420 bytes) and installed `wallpaper/wp3.png` `7ece58c3…`, `wp4.png` `bed992e3…`.
+  `reskin.sh` replaced `libcomviews` `1d6fe68e…` (Settings-tile test) with `73de3727…` (icons + clock) and added `libapis` `9f6fd347…`
+  (shuffle + filter + DPS), `libcomeqviews` `78546592…`, `libcomdspviews` `acd5c007…`. In boot `48e08100` Launcher maps all six reskin
+  libraries and `libinfomodule.so` from nvm. The stick ran the v1.9.0 scripts (no `reskin.owned` lines in the log); `9f6fd347…` is in
+  v1.9.1's `RESKIN_APIS_MD5`, so a v1.9.1 stick treats it as its own.
+- **Owner:** the wallpaper and the amber home icons work; the MP3 player shows cover art and tags (so ROADMAP's cover-art item is not a bug).
+- **Filter off as through works:** `set eq failed` 8 times in boot `6b24ee18` (stock `libapis`), 0 in `48e08100`. *runtime*
+- **DPS:** the driver's "check dps" line appears in neither boot's logcat, so the DPS fix cannot be seen in this export. *not verified*
+- **No new errors:** the error-line summary of the two boots differs only by the 8 `set eq failed`, `recv failed` counts and one
+  `init adc0_with_aec with driver failed` warning, which also appears in two 2026-12-02 snapshots before `libapis` was installed (stock noise).
+- **Not observable yet:** shuffle (qDebug does not reach logcat), the EQ User curve (`audio.EQ.user` absent: User not edited since install;
+  `system.EqMode=7` in both boots).
+- **Dimmer keys:** boot `6b24ee18` (uptime 25 s, old sun build) `DimmerState=true`, `DimmerLevel=1`; boot `48e08100` `DimmerState=false`,
+  `DimmerLevel=2`, and `system.IllCtrl=false` newly present (absent before). This matches one night -> day switch in the first boot,
+  which doubles 1 -> 2 and saves (23). Whether the sun hook or the owner (the new `IllCtrl` key suggests the dimmer settings were opened)
+  made it is not shown. *runtime (keys only)*
