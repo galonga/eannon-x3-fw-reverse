@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from .patch_engine import BuiltPayload, PatchSelection, build_libinfomodule
-from .reskin_engine import APIS, COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin, stock_needed
+from .reskin_engine import (APIS, COMDSPVIEWS, COMEQVIEWS, COMVIEWS, COMWIDGETS, SETUPVIEWS, ReskinPayload, build_reskin,
+                            stock_needed)
 from .resources import gemn_auto_script, reskin_script, wifi40_script, x3patch_script
 
-RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS, APIS)
+RESKIN_LIBS = (SETUPVIEWS, COMWIDGETS, COMVIEWS, APIS, COMEQVIEWS, COMDSPVIEWS)
 
 
 class UsbWriteError(RuntimeError):
@@ -201,12 +202,13 @@ def prepare_install_stick(
     if selection.needs_reskin:
         missing = [
             n for n in stock_needed(selection.reskin_settings, selection.reskin_highlight, selection.reskin_home,
-                         selection.reskin_clock, selection.random_shuffle)
+                         selection.reskin_clock, selection.random_shuffle, selection.eq_user_curve,
+                         selection.dps_off, selection.filter_off)
             if not (reskin_stock or {}).get(n)
         ]
         if missing:
             raise UsbWriteError(
-                "The amber theme / shuffle fix needs the stock libraries " + ", ".join(missing) + " (X3_20250718). "
+                "The amber theme / audio fixes need the stock libraries " + ", ".join(missing) + " (X3_20250718). "
                 "Load the firmware ZIP / ISPBOOOT.BIN in Step 1, or plug a read-only car stick into the car once "
                 "so reskin/stock/ is filled."
             )
@@ -215,6 +217,7 @@ def prepare_install_stick(
         reskin = build_reskin(
             reskin_stock or {}, settings=selection.reskin_settings, highlight=selection.reskin_highlight,
             home=selection.reskin_home, clock=selection.reskin_clock, random_shuffle=selection.random_shuffle,
+            eq_user=selection.eq_user_curve, dps_off=selection.dps_off, filter_off=selection.filter_off,
         )
 
     if progress:
@@ -304,6 +307,15 @@ def prepare_install_stick(
                 "Random shuffle play (experimental): whole list, new order every time (libapis — loaded by the "
                 "Launcher itself; keep an Uninstall stick handy)"
             )
+        if selection.eq_user_curve:
+            summary.append(
+                "EQ User curve kept when a preset is chosen (experimental): libcomeqviews + libcomdspviews, "
+                "new key audio.EQ.user"
+            )
+        if selection.filter_off:
+            summary.append("DSP high/low-pass 'off' sent as through (experimental, libapis)")
+        if selection.dps_off:
+            summary.append("Dead DPS/Bongiovi calls skipped (experimental, libapis)")
     else:
         _clear_reskin_payload(root)
         _write_lf(root / "reskin" / "mode", "status\n")

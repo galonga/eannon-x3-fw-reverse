@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Assemble each cave (asm/<name>.S) and write tools/patcher/core/<name>.py (code bytes + label offsets).
 
-Caves: sun_cave (day/night by sun, libinfomodule) and shuffle_cave (random shuffle, libapis).
+Caves: sun_cave (day/night by sun, libinfomodule), shuffle_cave (random shuffle, libapis) and
+eq_user_cave (EQ User curve, libcomeqviews + libcomdspviews).
 Needs `clang` with an ARM target (Apple's works). The patcher itself never assembles anything: it
 ships the generated modules, so it stays pure Python. tests/test_sun.py checks the modules are current.
 
@@ -14,7 +15,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CAVES = ("sun_cave", "shuffle_cave")
+CAVES = ("sun_cave", "shuffle_cave", "eq_user_cave")
 
 
 def paths(name: str) -> tuple[str, str]:

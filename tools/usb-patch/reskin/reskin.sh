@@ -3,12 +3,15 @@
 # Background: docs/discoveries/ui-resources.md, built by tools/reskin.py.
 #
 # Each payload is a stock UI library with only resource images (libsetupviews), one colour
-# constant (libcomwidgets) or one resource table (libcomviews: amber home icon shadows) changed;
-# libapis carries the random-shuffle fix (code only, docs/discoveries/shuffle.md). The loader looks for <soname> first in /media/flash/nvm
-# (init.gui.rc:4), so a copy there replaces the stock one on the next boot. The stock files are
-# never touched; removing our copies restores stock.
-# libcomwidgets, libcomviews and libapis are linked by Launcher itself: if the UI does not come up after
-# installing one, plug the stick in with mode=uninstall (the USB hook runs independently of the UI).
+# constant (libcomwidgets) or one resource table (libcomviews: amber home icon shadows) changed,
+# or a code fix: libapis (random shuffle, filter off, DPS calls off; docs/discoveries/shuffle.md,
+# audio-fixes.md) and libcomeqviews/libcomdspviews (EQ User curve; audio-fixes.md).
+# The loader looks for <soname> first in /media/flash/nvm (init.gui.rc:4), so a copy there
+# replaces the stock one on the next boot. The stock files are never touched; removing our
+# copies restores stock.
+# libcomwidgets, libcomviews and libapis are linked by Launcher itself, the EQ libraries through
+# the Settings/media views: if the UI does not come up after installing one, plug the stick in
+# with mode=uninstall (the USB hook runs independently of the UI).
 #
 # Only payload files present in payload/ are installed, so stages can be tested one at a time
 # (put only libsetupviews.so.1 + .md5 there first).
@@ -28,7 +31,9 @@ NVM=$T/media/flash/nvm
 LIBS="libsetupviews.so.1:$T/application/lib/libsetupviews.so.1.0.0:89aaa1ea3fb53adf6172592a89f29588
 libcomwidgets.so.1:$T/application/lib/libcomwidgets.so.1.0.0:3672ff479db9e74d0a34172ec65268bd
 libcomviews.so.1:$T/application/lib/libcomviews.so.1.0.0:7386051092f69dcdae9a59ac74ac56bb
-libapis.so.1:$T/application/lib/libapis.so.1.0.0:6f02e18a787acf3ce0e5afda3b7bfec5"
+libapis.so.1:$T/application/lib/libapis.so.1.0.0:6f02e18a787acf3ce0e5afda3b7bfec5
+libcomeqviews.so.1:$T/application/lib/libcomeqviews.so.1.0.0:8e716bc40c99b5516faf4532d9758668
+libcomdspviews.so.1:$T/application/lib/libcomdspviews.so.1.0.0:12a364db02859b1e72df7e68b617fea6"
 # read only: the home plugin (loaded by full path, so never overridden); the patcher takes the
 # home icons from it. Its mapping also shows whether Launcher had loaded it before this hook ran.
 SOURCES="$T/application/lib/activity/default/libhomelauncher.so"

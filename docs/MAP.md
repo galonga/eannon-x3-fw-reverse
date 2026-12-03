@@ -162,6 +162,10 @@ delay).
 | Wallpaper count / setter | `getSystemWallpaperNums` 0x41ee6688 (returns 5), `setSystemWallpaper` 0x41eeaf4c, `getSystemWallpaper` 0x41ee6c9c (FINDINGS 19.5) |
 | Shuffle order | `libapis` `MediaPlaylistNavigatorPrivate::updateShuffle` 0x41d4d8f8 (list `this+0x18`, mode `this+0x10` == 3), `nextItemPos` 0x41d4cb8c, `previousItemPos` 0x41d4cfba, `updatePlayingInfo` 0x41d4dc84; page size `LoadPlaylist::getCountPerPage` 0x41d4e41a (80) |
 | Shuffle fix (patch) | `/media/flash/nvm/libapis.so.1`, sites in `patches/shuffle-random.json`, installed by `reskin/reskin.sh` |
+| EQ save / read (views) | `ComEqView::saveEqSetting` 0x8f4c / `readEqSetting` 0xa490 / mode `+0x30` (`libcomeqviews`); `DspEQView::saveEqSetting` 0x1122c / `readEqSetting` 0x11318 / mode `+0x48` (`libcomdspviews`); boot apply `SetupModule::exeSetupEq` 0xa9d4 (`libsetupmodule`) (FINDINGS 22.1) |
+| HPF/LPF send | `SpeakerExec::onOffFilterSetting` 0x41efa604 -> `AUDIF_Set_Filter` 0x41efa59c -> `AUDIF_AppCmd` 0x41efa38c (`libinfomodule`) -> `AudioControl::setFilter` 0x41d4589c (`libapis`); 20-band print in `libadriver` `SpAudSysController::control` (FINDINGS 22.2) |
+| DPS | `AudioControl::setDpsEnable` 0x41d454c0 / `setDpsUserGain` 0x41d45760 (`libapis`); `AUDIF_DpsCmd` 0x1dcd0 (`libadriver`, always fails) (FINDINGS 22.3) |
+| Audio fixes (patch) | nvm `libcomeqviews.so.1`, `libcomdspviews.so.1` (key `audio.EQ.user`), `libapis.so.1`; `patches/eq-user-curve.json`, `filter-off-through.json`, `dps-off.json`; installed by `reskin/reskin.sh` |
 | Charcoal wallpaper files (patch) | `/media/flash/nvm/wallpaper/wp3.png`, `wp4.png|jpg`, installed by `x3patch/patch.sh` |
 | Extract tool | `tools/rcc_extract.py` (dump or `--list`); `tools/rcc_tree.py` dumps the path trees |
 | libcomviews springframe rcc root | tree file 0x56d46, names +0x292, data +0xf12, end 0xa688f; `addw` at 0x2e20c/0x2e210 (init), 0x2e228/0x2e22c (cleanup) |

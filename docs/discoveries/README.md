@@ -22,4 +22,5 @@ Short, current summaries. Each links back to the evidence in `docs/FINDINGS.md`.
 | Day/night (dimmer state) stale vs headlights | [day-night-ill.md](day-night-ill.md) | patch C installed, works in the car |
 | UI resources, reskin route | [ui-resources.md](ui-resources.md) | amber Settings + list highlight + home Settings tile installed, work on the unit |
 | Shuffle play not random (unseeded, blocks of 80) | [shuffle.md](shuffle.md) | fix built (libapis), not on the unit |
+| EQ User curve lost after a preset; HPF/LPF off refused; dead DPS calls | [audio-fixes.md](audio-fixes.md) | fixes built (EQ libs, libapis), not on the unit |
 | Day/night by sunrise & sunset (place picked in the patcher) | [day-night-sun.md](day-night-sun.md) | installed (Berlin, no patch C), loaded; no sunrise/sunset transition observed yet |

@@ -6,12 +6,14 @@ for the same zlib build. Never modifies its input.
 
   build    <stock libsetupviews.so.1.0.0> <stock libcomwidgets.so.1.0.0> <outdir> [--accent RRGGBB]
            [--comviews <stock libcomviews.so.1.0.0> --homelauncher <stock libhomelauncher.so>] [--no-icons] [--clock]
-           [--apis <stock libapis.so.1.0.0>]
+           [--apis <stock libapis.so.1.0.0> [--no-shuffle] [--dps-off] [--filter-off]]
+           [--comeqviews <stock libcomeqviews.so.1.0.0> --comdspviews <stock libcomdspviews.so.1.0.0>]
       Stages md5-checked against X3_20250718; writes <soname>, <soname>.md5 and BUILD.txt.
       Pass '-' for a library to skip its stage. --comviews/--homelauncher add the home icon
       stage (22 white home tiles shadowed in amber through libcomviews; libhomelauncher is only read).
       --clock adds the home clock digits, --no-icons leaves the tiles out.
-      --apis adds the random-shuffle fix (libapis.so.1, tools/patcher/core/shuffle.py).
+      --apis builds libapis.so.1 (core/apis.py): the random-shuffle fix unless --no-shuffle, plus
+      --dps-off / --filter-off. --comeqviews/--comdspviews add the EQ User curve fix (core/eq_user.py).
 
   recolor  <in.so> <out.so> [--accent RRGGBB] [--skip OFF,OFF..] [--report r.json] [--dump DIR]
       Any library: recolour every embedded PNG with blue/cyan pixels in place (bright -> accent
@@ -36,7 +38,7 @@ def opts_of(argv):
 
 
 def cmd_build(argv):
-    flags = {a for a in argv if a in ('--clock', '--no-icons')}
+    flags = {a for a in argv if a in ('--clock', '--no-icons', '--no-shuffle', '--dps-off', '--filter-off')}
     argv = [a for a in argv if a not in flags]
     sv, cw, out = argv[:3]
     o = opts_of(argv[3:])
@@ -52,9 +54,15 @@ def cmd_build(argv):
         stock[E.COMWIDGETS] = open(cw, 'rb').read()
     if '--apis' in o:
         stock[E.APIS] = open(o['--apis'], 'rb').read()
+    eq = '--comeqviews' in o or '--comdspviews' in o
+    if eq:
+        stock[E.COMEQVIEWS] = open(o['--comeqviews'], 'rb').read()
+        stock[E.COMDSPVIEWS] = open(o['--comdspviews'], 'rb').read()
     p = E.build_reskin(stock, settings=sv != '-', highlight=cw != '-', accent=accent,
                       home=home and '--no-icons' not in flags, clock=home and '--clock' in flags,
-                      random_shuffle='--apis' in o)
+                      random_shuffle='--apis' in o and '--no-shuffle' not in flags,
+                      dps_off='--apis' in o and '--dps-off' in flags, filter_off='--apis' in o and '--filter-off' in flags,
+                      eq_user=eq)
     os.makedirs(out, exist_ok=True)
     for name, data in p.files.items():
         open(os.path.join(out, name), 'wb').write(data)

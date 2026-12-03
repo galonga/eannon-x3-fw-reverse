@@ -1127,3 +1127,26 @@ Inputs: `fw/fs/spapp` unsquashed from `ISPBOOOT.BIN` md5 `b9c48d3650af355044d220
   Shuffle Play"). The `libapis` nvm override itself was proven on the unit (reverse-guideline test, 2026-10-26). The
   2026-12-02 snapshot shows no `libapis.so.1` in nvm. *runtime*. Same file as `tools/usb-patch/guideline`.
 - **Not verified:** anything on the unit (randomness heard, next/previous, rebuild time on a large stick).
+
+## 22. Audio fixes: EQ User curve, filter off, DPS (2026-12-03, built offline, not on the unit; detail in `docs/discoveries/audio-fixes.md`)
+### 22.1 EQ User curve (corrects the fix idea in 5.4)
+- `audio.EQ.custom` is the *current* curve, not only User: boot (`libsetupmodule` `exeSetupEq` 0xa9d4) reads it
+  (key GOT 0x198f0 at 0xaa1c) and applies it with `setEqGain` (0xabba) whatever the mode, and both views save the
+  chosen preset into it (`ComEqView::btnEqRelseaseSlot` 0xacb6, `DspEQView::switchCurMode` 0x116f8). *assembly*
+- `DspEQView` is created only when the DSP EQ tab is first opened (*decompiler*), so stopping preset saves would
+  restore the User curve at boot under a preset name. User (mode 7) is read back from the same key (`readEqSetting`,
+  ComEqView 0xa490 / DspEQView 0x11318), which is the bug.
+- Fix: keep `audio.EQ.custom` as stock, also save User as `audio.EQ.user` and read User from it (fallback: stock key).
+  Cave in each library's text-segment padding (0x23848 / 0x6fd2c), sites in `patches/eq-user-curve.json`. Builds
+  libcomeqviews `78546592…`, libcomdspviews `acd5c007…` (stock `8e716bc4…` / `12a364db…`). *parsed (tests)*
+### 22.2 High-/low-pass off (Bug 4 in ROADMAP; corrects 5.9)
+- The 20-band garbage is the unused type-6 bands; those sends succeed. The 8 `set eq failed` per boot are HPF/LPF with
+  fc 0 from `SpeakerExec::onOffFilterSetting` (`libinfomodule` 0x41efa604, fc store 0x41efa650) ->
+  `AUDIF_Set_Filter` 0x41efa59c -> `AUDIF_AppCmd(1)` -> `AudioControl::setFilter` (call 0x41efa3cc). *assembly + runtime*
+- Fix in `libapis` `setFilter`: fc 0 -> type 0 "through" (0x41d4591e -> `bl` 12-byte cave at 0x41dbbb44). *assembly*
+### 22.3 DPS (Bug 5 in ROADMAP)
+- No DPS control exists in the UI; `libadriver` `AUDIF_DpsCmd` 0x1dcd0 always fails (DPS not built in). Callers:
+  `exeBongiovi` (boot) and the VBass page's `exeDpsSetting`; both ignore the result. Fix: `setDpsEnable` 0x41d454c0 /
+  `setDpsUserGain` 0x41d45760 -> `bx lr`. *assembly*
+- `libapis.so.1` with shuffle + filter + DPS: `9f6fd347…`; without shuffle `65e83405…`. *parsed (tests)*
+- **Not verified:** nothing of 22 has run on the unit; that type 0 on band 19 is accepted.

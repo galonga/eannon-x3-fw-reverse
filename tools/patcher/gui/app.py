@@ -126,6 +126,10 @@ class X3PatcherApp(ctk.CTk):
         self.var_patch_reskin_clock = ctk.BooleanVar(value=False)
         self.var_patch_wallpaper = ctk.BooleanVar(value=False)
         self.var_patch_shuffle = ctk.BooleanVar(value=False)
+        self.var_patch_audio = ctk.BooleanVar(value=False)
+        self.var_audio_eq_user = ctk.BooleanVar(value=True)
+        self.var_audio_filter_off = ctk.BooleanVar(value=True)
+        self.var_audio_dps_off = ctk.BooleanVar(value=True)
         self.var_wall_own = ctk.StringVar(value="")   # path of the owner's picture for slot 4, "" = design
         self.var_diag_extras = ctk.BooleanVar(value=False)
         self.var_read_extras = ctk.BooleanVar(value=False)
@@ -567,10 +571,28 @@ class X3PatcherApp(ctk.CTk):
             self.var_patch_shuffle,
             warn=True,
         )
+        audio_card = add_patch_card(
+            12,
+            "Audio Fixes",
+            "Experimental • Untested • X3_20250718 • Launcher libraries",
+            "Fixes in the EQ / DSP code; pick the ones you want below. Keep an Uninstall stick handy.",
+            self.var_patch_audio,
+            warn=True,
+        )
+        for i, (text, var) in enumerate((
+            ("Keep the EQ User curve when you pick a preset (it is stored separately as audio.EQ.user; "
+             "libcomeqviews + libcomdspviews)", self.var_audio_eq_user),
+            ("Make high-/low-pass 'off' reach the DSP (stock sends a 0 Hz filter, which the DSP refuses; libapis)",
+             self.var_audio_filter_off),
+            ("Skip the dead DPS/Bongiovi calls (DPS is not in this audio driver; only removes errors; libapis)",
+             self.var_audio_dps_off),
+        )):
+            ctk.CTkCheckBox(audio_card, text=text, variable=var).grid(
+                row=2 + i, column=0, columnspan=2, padx=16, pady=(0, 12 if i == 2 else 4), sticky="w")
 
         # Diagnostics card (always included)
         diag_card = ctk.CTkFrame(page, fg_color=CARD_BG, corner_radius=12)
-        diag_card.grid(row=12, column=0, sticky="ew", pady=(0, 14))
+        diag_card.grid(row=13, column=0, sticky="ew", pady=(0, 14))
         diag_card.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(
             diag_card,
@@ -595,7 +617,7 @@ class X3PatcherApp(ctk.CTk):
 
         # Action buttons
         act_row = ctk.CTkFrame(page, fg_color="transparent")
-        act_row.grid(row=13, column=0, sticky="ew", pady=(4, 14))
+        act_row.grid(row=14, column=0, sticky="ew", pady=(4, 14))
         ctk.CTkButton(
             act_row,
             text="←  Back to Step 1",
@@ -1130,6 +1152,9 @@ class X3PatcherApp(ctk.CTk):
             reskin_home=self.var_patch_reskin_home.get(),
             reskin_clock=self.var_patch_reskin_clock.get(),
             random_shuffle=self.var_patch_shuffle.get(),
+            eq_user_curve=self.var_patch_audio.get() and self.var_audio_eq_user.get(),
+            filter_off=self.var_patch_audio.get() and self.var_audio_filter_off.get(),
+            dps_off=self.var_patch_audio.get() and self.var_audio_dps_off.get(),
             daynight_sun=self.var_patch_sun.get(),
             sun=sun_cfg,
             wallpapers=walls,
@@ -1159,12 +1184,12 @@ class X3PatcherApp(ctk.CTk):
 
         if sel.needs_reskin:
             need = stock_needed(sel.reskin_settings, sel.reskin_highlight, sel.reskin_home, sel.reskin_clock,
-                                sel.random_shuffle)
+                                sel.random_shuffle, sel.eq_user_curve, sel.dps_off, sel.filter_off)
             missing = [n for n in need if n not in self._reskin_stock]
             if missing:
                 messagebox.showwarning(
                     "Stock UI Libraries Needed",
-                    "The amber theme / shuffle fix needs these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
+                    "The amber theme / audio fixes need these stock X3_20250718 libraries:\n  " + "\n  ".join(missing) + "\n\n"
                     "Go to Step 1 and either:\n"
                     "  • Choose your firmware ZIP / ISPBOOOT.BIN (a single .so file is not enough), OR\n"
                     "  • Plug a Read-Only Car Stick into the car once, then inspect it here (it copies them to reskin/stock/).",
